@@ -1,6 +1,7 @@
 // swift-tools-version: 6.0
-import PackageDescription
+
 import Foundation
+import PackageDescription
 
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 let package = Package(
@@ -8,11 +9,13 @@ let package = Package(
     platforms: [.macOS("14.4")],
     products: [.executable(name: "Sufler", targets: ["Sufler"])],
     targets: [
-        .target(name: "CTinyASR", linkerSettings: [
-            .unsafeFlags(["-L", root.appendingPathComponent(".vendor").path]),
-            .linkedLibrary("tinyasr")
-        ]),
+        .target(
+            name: "CTinyASR",
+            linkerSettings: [
+                .unsafeFlags(["-L", root.appendingPathComponent(".vendor").path]),
+                .linkedLibrary("tinyasr"),
+            ]),
         .executableTarget(name: "Sufler", dependencies: ["CTinyASR"]),
-        .testTarget(name: "SuflerTests", dependencies: ["Sufler"])
+        .testTarget(name: "SuflerTests", dependencies: ["Sufler"]),
     ], swiftLanguageModes: [.v5]
 )

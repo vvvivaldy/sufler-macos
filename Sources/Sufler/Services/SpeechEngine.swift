@@ -1,9 +1,9 @@
-import Foundation
 import CTinyASR
+import Foundation
 
 enum SpeechEvent {
-    case level(Speaker,Double)
-    case partial(Speaker,String)
+    case level(Speaker, Double)
+    case partial(Speaker, String)
     case phrase(Utterance)
     case issue(String)
 }
@@ -15,7 +15,11 @@ struct MonoResampler {
     private var sum = 0.0
     mutating func process(_ input: [Float], at hz: Double) -> [Float] {
         guard hz.isFinite, (4000...384000).contains(hz) else { return [] }
-        if rate != hz { rate = hz; sum = 0; fraction = 0 }
+        if rate != hz {
+            rate = hz
+            sum = 0
+            fraction = 0
+        }
         if hz == 16000 { return input }
         var result: [Float] = []
         let step = 16000.0 / hz
@@ -39,7 +43,10 @@ struct MonoResampler {
 }
 
 private struct Recognized: Decodable {
-    struct Word: Decodable { let text: String; let join: Bool? }
+    struct Word: Decodable {
+        let text: String
+        let join: Bool?
+    }
     var type: String
     var words: [Word]?
     var open: [Word]?
@@ -54,7 +61,12 @@ private struct Recognized: Decodable {
 }
 
 private final class StreamDecoder {
-    private let session: OpaquePointer
+    private var session: OpaquePointer
+    private let model: OpaquePointer
+    private let vocabulary: String
+    private var trailingSilence = 0
+    private var pauseDetected = false
+    private var lastPacket = ProcessInfo.processInfo.systemUptime
     let speaker: Speaker
     private var resampler = MonoResampler()
     private var audio = [Float]()
@@ -63,6 +75,8 @@ private final class StreamDecoder {
     private var reported = false
 
     init(model: OpaquePointer, speaker: Speaker, vocabulary: String, emit: @escaping (SpeechEvent) -> Void) throws {
+        self.model = model
+        self.vocabulary = String(vocabulary.prefix(600))
         self.speaker = speaker
         self.emit = emit
         var error = [CChar](repeating: 0, count: 512)
@@ -78,12 +92,45 @@ private final class StreamDecoder {
     deinit { tinyasr_session_free(session) }
 
     func push(_ samples: [Float], hz: Double) {
+        lastPacket = ProcessInfo.processInfo.systemUptime
         audio += resampler.process(samples, at: hz)
         if audio.count < 1280 { return }
         let rms = sqrt(audio.reduce(0.0) { $0 + Double($1 * $1) } / Double(audio.count))
         emit(.level(speaker, min(1.0, rms * 8)))
+        if rms < 0.0015 {
+            trailingSilence += audio.count
+        } else {
+            trailingSilence = 0
+            pauseDetected = false
+        }
         audio.withUnsafeBufferPointer { decode(tinyasr_session_push(session, $0.baseAddress, $0.count)) }
         audio.removeAll(keepingCapacity: true)
+        // The ASR can wait three seconds for a low-confidence turn. Finalize
+        // earlier only when both the VAD and the energy agree on a pause.
+        if speaker == .other, pauseDetected, trailingSilence >= 10400,
+            partial.split(separator: " ").count >= 3, QuestionGate.detect(partial)
+        {
+            finishAndRenew()
+        }
+    }
+
+    func flushIfInputStopped() {
+        // A paused player or Bluetooth route change may stop callbacks instead of sending zero PCM.
+        if !partial.isEmpty, ProcessInfo.processInfo.systemUptime - lastPacket > 0.9 { finishAndRenew() }
+    }
+
+    private func finishAndRenew() {
+        var error = [CChar](repeating: 0, count: 512)
+        guard let next = tinyasr_session_new(model, "ru", nil, 3, 1, &error, 512) else { return }
+        if !vocabulary.isEmpty { tinyasr_session_set_context(next, nil, vocabulary, nil, 1.1) }
+        end()
+        tinyasr_session_free(session)
+        session = next
+        trailingSilence = 0
+        pauseDetected = false
+        audio.removeAll(keepingCapacity: true)
+        partial = ""
+        emit(.partial(speaker, ""))
     }
 
     func end() {
@@ -99,15 +146,20 @@ private final class StreamDecoder {
         if string == "[]" { return }
         do {
             for event in try JSONDecoder().decode([Recognized].self, from: Data(string.utf8)) {
+                if event.type == "eou" { pauseDetected = true }
                 if event.type == "commit" && !event.text.isEmpty {
+                    pauseDetected = false
                     emit(.phrase(Utterance(speaker: speaker, text: event.text)))
                 } else if event.type == "partial", event.text != partial {
                     partial = event.text
-                    emit(.partial(speaker,partial))
+                    emit(.partial(speaker, partial))
                 }
             }
         } catch {
-            if !reported { emit(.issue("Не удалось разобрать фрагмент речи.")); reported = true }
+            if !reported {
+                emit(.issue("Не удалось разобрать фрагмент речи."))
+                reported = true
+            }
         }
     }
 }
@@ -116,8 +168,9 @@ private final class StreamDecoder {
 final class SpeechEngine {
     private let worker = DispatchQueue(label: "sufler.speech", qos: .userInitiated)
     private var model: OpaquePointer?
-    private var streams: [Speaker:StreamDecoder] = [:]
+    private var streams: [Speaker: StreamDecoder] = [:]
     private var stopped = false
+    private var watchdog: DispatchSourceTimer?
     init(resources: URL, microphone: Bool, vocabulary: String = "", emit: @escaping (SpeechEvent) -> Void) throws {
         let vad = resources.appendingPathComponent("vad.onnx").path
         let asr = resources.appendingPathComponent("ru.tzf").path
@@ -126,25 +179,35 @@ final class SpeechEngine {
             throw Issue("Не удалось открыть встроенную модель речи. " + String(cString: error))
         }
         self.model = model
-        let speakers: [Speaker] = microphone ? [.other,.me] : [.other]
+        let speakers: [Speaker] = microphone ? [.other, .me] : [.other]
         for speaker in speakers {
             streams[speaker] = try StreamDecoder(model: model, speaker: speaker, vocabulary: vocabulary, emit: emit)
         }
+        let timer = DispatchSource.makeTimerSource(queue: worker)
+        timer.schedule(deadline: .now() + 1, repeating: 0.25)
+        timer.setEventHandler { [weak self] in
+            guard let self, !self.stopped else { return }
+            for channel in self.streams.values { channel.flushIfInputStopped() }
+        }
+        timer.resume()
+        watchdog = timer
     }
     deinit {
+        watchdog?.cancel()
         streams.removeAll()
         tinyasr_free(model)
     }
     func feed(_ samples: [Float], hz: Double, from speaker: Speaker) {
         worker.async { [weak self] in
             guard let self, !self.stopped else { return }
-            self.streams[speaker]?.push(samples,hz:hz)
+            self.streams[speaker]?.push(samples, hz: hz)
         }
     }
     func finish() {
         worker.sync {
             guard !stopped else { return }
             stopped = true
+            watchdog?.cancel()
             for s in streams.values { s.end() }
             streams.removeAll()
         }

@@ -1,9 +1,9 @@
+import AppKit
 import Foundation
 import PDFKit
-import AppKit
 
 enum DocumentReader {
-    static let extensions = ["pdf","txt","md","markdown","csv","tsv","rtf","docx","pptx"]
+    static let extensions = ["pdf", "txt", "md", "markdown", "csv", "tsv", "rtf", "docx", "pptx"]
     static let limit = 2_000_000
 
     static func read(_ url: URL) throws -> Material {
@@ -17,14 +17,16 @@ enum DocumentReader {
         let raw: String
         switch ext {
         case "pdf":
-            guard let pdf = PDFDocument(url: url), !pdf.isLocked else { throw Issue("PDF повреждён или защищён паролем.") }
+            guard let pdf = PDFDocument(url: url), !pdf.isLocked else {
+                throw Issue("PDF повреждён или защищён паролем.")
+            }
             var pages = ""
             for i in 0..<pdf.pageCount {
                 if let s = pdf.page(at: i)?.string { pages += s + "\n\n" }
                 if pages.utf8.count > limit * 4 { throw Issue("Разделите PDF на несколько файлов.") }
             }
             raw = pages
-        case "docx","pptx":
+        case "docx", "pptx":
             let files: [String]
             if ext == "pptx" {
                 let listing = try unzip(["-Z1", url.path])
@@ -32,7 +34,9 @@ enum DocumentReader {
                     .filter { $0.range(of: #"^ppt/slides/slide[0-9]+\.xml$"#, options: .regularExpression) != nil }
                     .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
                 guard files.count <= 350 else { throw Issue("В одной презентации должно быть не больше 350 слайдов.") }
-            } else { files = ["word/document.xml"] }
+            } else {
+                files = ["word/document.xml"]
+            }
             var content = ""
             for file in files {
                 let xml = try unzip(["-p", url.path, file])
@@ -46,11 +50,17 @@ enum DocumentReader {
             }
             raw = content
         case "rtf":
-            raw = try NSAttributedString(data: Data(contentsOf: url), options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil).string
-        case "txt","md","markdown","csv","tsv":
+            raw = try NSAttributedString(
+                data: Data(contentsOf: url), options: [.documentType: NSAttributedString.DocumentType.rtf],
+                documentAttributes: nil
+            ).string
+        case "txt", "md", "markdown", "csv", "tsv":
             let data = try Data(contentsOf: url)
-            guard let text = String(data: data, encoding: .utf8) ??
-                ((data.starts(with: [255,254]) || data.starts(with: [254,255])) ? String(data: data, encoding: .utf16) : String(data: data, encoding: .windowsCP1251)) else {
+            guard
+                let text = String(data: data, encoding: .utf8)
+                    ?? ((data.starts(with: [255, 254]) || data.starts(with: [254, 255]))
+                        ? String(data: data, encoding: .utf16) : String(data: data, encoding: .windowsCP1251))
+            else {
                 throw Issue("Сохраните текст в кодировке UTF-8.")
             }
             raw = text
@@ -63,7 +73,8 @@ enum DocumentReader {
     }
 
     private static func unzip(_ args: [String]) throws -> Data {
-        let process = Process(), pipe = Pipe()
+        let process = Process()
+        let pipe = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
         process.arguments = args
         process.standardOutput = pipe
@@ -75,7 +86,10 @@ enum DocumentReader {
         var result = Data()
         while let part = try handle.read(upToCount: 65536), !part.isEmpty {
             result.append(part)
-            if result.count > 25_000_000 { process.terminate(); throw Issue("Слишком большой документ внутри архива.") }
+            if result.count > 25_000_000 {
+                process.terminate()
+                throw Issue("Слишком большой документ внутри архива.")
+            }
         }
         process.waitUntilExit()
         guard process.terminationStatus == 0 else { throw Issue("Не удалось открыть документ Office.") }
@@ -86,13 +100,16 @@ enum DocumentReader {
 private final class OfficeText: NSObject, XMLParserDelegate {
     var text = ""
     var reading = false
-    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes: [String:String]) {
+    func parser(
+        _ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?,
+        attributes: [String: String]
+    ) {
         if ["w:t", "a:t"].contains(name) { reading = true }
         if ["w:tab", "w:br", "a:br"].contains(name) { text.append(" ") }
     }
     func parser(_ parser: XMLParser, foundCharacters string: String) { if reading { text += string } }
     func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
-        if ["w:t","a:t"].contains(name) { reading = false }
-        if ["w:p","a:p"].contains(name) { text.append("\n") }
+        if ["w:t", "a:t"].contains(name) { reading = false }
+        if ["w:p", "a:p"].contains(name) { text.append("\n") }
     }
 }

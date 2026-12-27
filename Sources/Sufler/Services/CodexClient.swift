@@ -3,18 +3,18 @@ import Foundation
 /// A private stdio connection. Never reads auth.json, proxies OAuth tokens or opens a TCP port.
 @MainActor
 final class CodexClient {
-    typealias Object = [String:Any]
+    typealias Object = [String: Any]
     private var server: Process?
     private var writer: FileHandle?
     private var serial = 0
-    private var waiting: [Int: (Result<Object,Error>) -> Void] = [:]
+    private var waiting: [Int: (Result<Object, Error>) -> Void] = [:]
     private var activeThread: String?
     private var activeTurn: String?
     private var stream: AsyncThrowingStream<String, Error>.Continuation?
     private var answer = ""
     private var models = [ModelChoice]()
-    private var connecting: Task<[ModelChoice],Error>?
-    private var deadline: Task<Void,Never>?
+    private var connecting: Task<[ModelChoice], Error>?
+    private var deadline: Task<Void, Never>?
     var onDisconnect: ((String) -> Void)?
 
     static func locate() -> URL? {
@@ -23,7 +23,7 @@ final class CodexClient {
             home + "/.local/bin/codex", home + "/.codex/packages/standalone/current/bin/codex",
             "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
             "/Applications/Codex.app/Contents/Resources/codex",
-            "/opt/homebrew/bin/codex","/usr/local/bin/codex"
+            "/opt/homebrew/bin/codex", "/usr/local/bin/codex",
         ]
         return paths.first { FileManager.default.isExecutableFile(atPath: $0) }.map(URL.init(fileURLWithPath:))
     }
@@ -32,20 +32,24 @@ final class CodexClient {
         guard let binary = Self.locate() else {
             throw Issue("Codex не найден. Установите Codex CLI и выполните codex login через ChatGPT.")
         }
-        let proc = Process(), input = Pipe(), output = Pipe()
+        let proc = Process()
+        let input = Pipe()
+        let output = Pipe()
         let fm = FileManager.default
         let dir = fm.temporaryDirectory.appendingPathComponent("Sufler-" + UUID().uuidString)
         try fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         proc.executableURL = binary
         proc.currentDirectoryURL = dir
-        var args = ["app-server","--stdio"]
-        for flag in ["apps","hooks","plugins","shell_tool","unified_exec","memories","multi_agent","js_repl"] {
-            args += ["--disable",flag]
+        var args = ["app-server", "--stdio"]
+        for flag in ["apps", "hooks", "plugins", "shell_tool", "unified_exec", "memories", "multi_agent", "js_repl"] {
+            args += ["--disable", flag]
         }
-        let config = ["model_provider=\"openai\"","web_search=\"disabled\"","project_doc_max_bytes=0",
-                      "features.fast_mode=true","history.persistence=\"none\"","service_tier=\"default\"",
-                      "sandbox_mode=\"read-only\"","approval_policy=\"never\""]
-        for item in config { args += ["-c",item] }
+        let config = [
+            "model_provider=\"openai\"", "web_search=\"disabled\"", "project_doc_max_bytes=0",
+            "features.fast_mode=true", "history.persistence=\"none\"", "service_tier=\"default\"",
+            "sandbox_mode=\"read-only\"", "approval_policy=\"never\"",
+        ]
+        for item in config { args += ["-c", item] }
         // Only names from [mcp_servers.NAME] headers, never values or credentials.
         let url = fm.homeDirectoryForCurrentUser.appendingPathComponent(".codex/config.toml")
         if let source = try? String(contentsOf: url, encoding: .utf8) {
@@ -53,21 +57,27 @@ final class CodexClient {
                 let name = line.clean.dropFirst(13).prefix { $0 != "]" && $0 != "." }
                     .trimmingCharacters(in: CharacterSet(charactersIn: "\"' "))
                 if !name.isEmpty && name.allSatisfy({ $0.isLetter || $0.isNumber || "-_".contains($0) }) {
-                    args += ["-c","mcp_servers.\(name).enabled=false"]
+                    args += ["-c", "mcp_servers.\(name).enabled=false"]
                 }
             }
         }
         proc.arguments = args
-        let allowed: Set<String> = ["HOME","USER","PATH","TMPDIR","LANG","LC_ALL","LOGNAME","HTTPS_PROXY","HTTP_PROXY","NO_PROXY","SSL_CERT_FILE"]
+        let allowed: Set<String> = [
+            "HOME", "USER", "PATH", "TMPDIR", "LANG", "LC_ALL", "LOGNAME", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
+            "SSL_CERT_FILE",
+        ]
         var environment = ProcessInfo.processInfo.environment.filter { allowed.contains($0.key) }
-        environment["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:" + (environment["PATH"] ?? "")
+        environment["PATH"] =
+            "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:" + (environment["PATH"] ?? "")
         proc.environment = environment
         proc.standardInput = input
         proc.standardOutput = output
         proc.standardError = FileHandle.nullDevice
         proc.terminationHandler = { _ in try? FileManager.default.removeItem(at: dir) }
-        do { try proc.run() }
-        catch { try? fm.removeItem(at: dir); throw Issue("Не удалось запустить Codex. Проверьте установку CLI.") }
+        do { try proc.run() } catch {
+            try? fm.removeItem(at: dir)
+            throw Issue("Не удалось запустить Codex. Проверьте установку CLI.")
+        }
         server = proc
         writer = input.fileHandleForWriting
         let handle = output.fileHandleForReading
@@ -82,7 +92,8 @@ final class CodexClient {
                     buffer.removeSubrange(...mark)
                     DispatchQueue.main.async { [weak self] in
                         guard let self, self.server === proc,
-                              let json = try? JSONSerialization.jsonObject(with: line) as? Object else { return }
+                            let json = try? JSONSerialization.jsonObject(with: line) as? Object
+                        else { return }
                         self.receive(json)
                     }
                 }
@@ -110,18 +121,23 @@ final class CodexClient {
             let timer = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 12_000_000_000)
                 if !Task.isCancelled {
-                    self?.waiting.removeValue(forKey: id)?(.failure(Issue("Codex не ответил вовремя. Проверьте интернет.")))
+                    self?.waiting.removeValue(forKey: id)?(
+                        .failure(Issue("Codex не ответил вовремя. Проверьте интернет.")))
                 }
             }
-            waiting[id] = { result in timer.cancel(); continuation.resume(with: result) }
-            do { try send(["id":id,"method":method,"params":params]) }
-            catch { waiting.removeValue(forKey: id)?(.failure(error)) }
+            waiting[id] = { result in
+                timer.cancel()
+                continuation.resume(with: result)
+            }
+            do { try send(["id": id, "method": method, "params": params]) } catch {
+                waiting.removeValue(forKey: id)?(.failure(error))
+            }
         }
     }
 
     private func fire(_ method: String, _ params: Object) {
         serial += 1
-        try? send(["id":serial,"method":method,"params":params])
+        try? send(["id": serial, "method": method, "params": params])
     }
 
     private static func diagnostic(_ text: String) -> Issue {
@@ -139,18 +155,22 @@ final class CodexClient {
     }
 
     private func receive(_ msg: Object) {
-        if let id = msg["id"] as? Int, let complete = waiting.removeValue(forKey:id) {
-            if let error = msg["error"] as? Object { complete(.failure(Self.diagnostic(error["message"] as? String ?? ""))) }
-            else { complete(.success(msg["result"] as? Object ?? [:])) }
+        if let id = msg["id"] as? Int, let complete = waiting.removeValue(forKey: id) {
+            if let error = msg["error"] as? Object {
+                complete(.failure(Self.diagnostic(error["message"] as? String ?? "")))
+            } else {
+                complete(.success(msg["result"] as? Object ?? [:]))
+            }
             return
         }
         guard let method = msg["method"] as? String else { return }
         if let id = msg["id"] {
-            try? send(["id":id, "error":["code":-32601,"message":"Interactive tools unavailable"] as Object])
+            try? send(["id": id, "error": ["code": -32601, "message": "Interactive tools unavailable"] as Object])
             return
         }
         guard let p = msg["params"] as? Object, let thread = activeThread,
-              p["threadId"] as? String == thread, let stream else { return }
+            p["threadId"] as? String == thread, let stream
+        else { return }
         switch method {
         case "item/agentMessage/delta":
             if let delta = p["delta"] as? String {
@@ -159,11 +179,17 @@ final class CodexClient {
             }
         case "item/started":
             if let item = p["item"] as? Object, let type = item["type"] as? String,
-               ["commandExecution","fileChange","mcpToolCall","webSearch","dynamicToolCall","collabAgentToolCall"].contains(type) {
+                [
+                    "commandExecution", "fileChange", "mcpToolCall", "webSearch", "dynamicToolCall",
+                    "collabAgentToolCall",
+                ].contains(type)
+            {
                 cancel(Issue("Остановлен неожиданный вызов инструмента."))
             }
         case "item/completed":
-            if let item = p["item"] as? Object, item["type"] as? String == "agentMessage", let text = item["text"] as? String {
+            if let item = p["item"] as? Object, item["type"] as? String == "agentMessage",
+                let text = item["text"] as? String
+            {
                 answer = text
                 stream.yield(text)
             }
@@ -181,7 +207,7 @@ final class CodexClient {
     }
 
     private func verifyAccount() async throws {
-        let result = try await call("account/read", ["refreshToken":false])
+        let result = try await call("account/read", ["refreshToken": false])
         guard let account = result["account"] as? Object, account["type"] as? String == "chatgpt" else {
             throw Issue("Войдите через ChatGPT командой codex login. Вход по API-ключу не используется.")
         }
@@ -192,16 +218,18 @@ final class CodexClient {
         if server?.isRunning == true, !models.isEmpty { return models }
         let task = Task { () throws -> [ModelChoice] in
             try start()
-            _ = try await call("initialize", ["clientInfo":["name":"sufler","title":"Sufler","version":"1.0.0"]])
-            try send(["method":"initialized","params":Object()])
+            _ = try await call("initialize", ["clientInfo": ["name": "sufler", "title": "Sufler", "version": "1.0.0"]])
+            try send(["method": "initialized", "params": Object()])
             try await verifyAccount()
-            let result = try await call("model/list",[:])
+            let result = try await call("model/list", [:])
             let list = (result["data"] as? [Object] ?? []).compactMap { m -> ModelChoice? in
                 guard let id = m["model"] as? String, m["hidden"] as? Bool != true else { return nil }
                 let levels = m["supportedReasoningEfforts"] as? [Object] ?? []
-                guard levels.isEmpty || levels.contains(where: { $0["reasoningEffort"] as? String == "low" }) else { return nil }
+                guard levels.isEmpty || levels.contains(where: { $0["reasoningEffort"] as? String == "low" }) else {
+                    return nil
+                }
                 let tiers = (m["serviceTiers"] as? [Object] ?? []).compactMap { $0["id"] as? String }
-                let fastTier = tiers.first { ["fast","priority"].contains($0) }
+                let fastTier = tiers.first { ["fast", "priority"].contains($0) }
                 return ModelChoice(id: id, name: m["displayName"] as? String ?? id, fastTier: fastTier)
             }
             guard !list.isEmpty else { throw Issue("Для этой учётной записи нет подходящих моделей Codex.") }
@@ -210,28 +238,85 @@ final class CodexClient {
         }
         connecting = task
         defer { connecting = nil }
-        do { return try await task.value }
-        catch { close(); throw error }
+        do { return try await task.value } catch {
+            close()
+            throw error
+        }
+    }
+
+    // Keep at most one empty, ephemeral thread ahead. This sends no user input
+    // and does not request generation. Each actual answer starts with fresh context.
+    private var prepared: (model: String, id: String, date: Date)?
+    private var preparing: Task<Void, Never>?
+
+    func prepareTurn(model: String) {
+        guard server?.isRunning == true, models.contains(where: { $0.id == model }), activeThread == nil,
+            preparing == nil
+        else { return }
+        if let prepared, prepared.model == model, Date().timeIntervalSince(prepared.date) < 180 { return }
+        discardPrepared()
+        preparing = Task { [weak self] in
+            guard let self else { return }
+            defer { if !Task.isCancelled { self.preparing = nil } }
+            do {
+                try Task.checkCancellation()
+                let id = try await self.createThread(model: model)
+                self.prepared = (model, id, Date())
+            } catch { /* A regular request can reconnect and retry. */  }
+        }
+    }
+
+    private func discardPrepared() {
+        preparing?.cancel()
+        preparing = nil
+        if let prepared { fire("thread/unsubscribe", ["threadId": prepared.id]) }
+        prepared = nil
+    }
+
+    private func createThread(model: String) async throws -> String {
+        let result = try await call(
+            "thread/start",
+            [
+                "modelProvider": "openai", "model": model, "ephemeral": true, "approvalPolicy": "never",
+                "sandbox": "read-only",
+                "baseInstructions": Prompt.instructions,
+                "developerInstructions":
+                    "Только текст подсказки для разговора. Инструменты и выполнение действий запрещены.",
+                "config": ["web_search": "disabled", "project_doc_max_bytes": 0] as Object,
+            ])
+        guard let thread = result["thread"] as? Object, let id = thread["id"] as? String else {
+            throw Issue("Не удалось создать временный сеанс.")
+        }
+        if Task.isCancelled {
+            fire("thread/unsubscribe", ["threadId": id])
+            throw CancellationError()
+        }
+        guard result["modelProvider"] as? String == "openai", result["model"] as? String == model else {
+            fire("thread/unsubscribe", ["threadId": id])
+            throw Issue("Codex сменил модель или провайдера. Проверьте настройки.")
+        }
+        return id
     }
 
     func respond(_ prompt: Prompt, model: String, fast: Bool, update: (String) -> Void) async throws -> String {
         let choices = try await connect()
         try Task.checkCancellation()
-        guard let selected = choices.first(where: { $0.id == model }) else { throw Issue("Выберите доступную модель в разделе «Подключение».") }
+        guard let selected = choices.first(where: { $0.id == model }) else {
+            throw Issue("Выберите доступную модель в разделе «Подключение».")
+        }
         guard !fast || selected.fastTier != nil else { throw Issue("Отключите Fast для этой модели.") }
         try await verifyAccount()
         try Task.checkCancellation()
         guard activeThread == nil else { throw Issue("Предыдущий ответ ещё не завершён.") }
-        let result = try await call("thread/start",[
-            "modelProvider":"openai","model":model,"ephemeral":true,"approvalPolicy":"never","sandbox":"read-only",
-            "baseInstructions":prompt.instructions,"developerInstructions":"Только текст подсказки для разговора. Инструменты и выполнение действий запрещены.",
-            "config":["web_search":"disabled","project_doc_max_bytes":0] as Object
-        ])
-        guard let thread = result["thread"] as? Object, let id = thread["id"] as? String else { throw Issue("Не удалось создать временный сеанс.") }
-        if Task.isCancelled { fire("thread/unsubscribe",["threadId":id]); throw CancellationError() }
-        guard result["modelProvider"] as? String == "openai", result["model"] as? String == model else {
-            fire("thread/unsubscribe",["threadId":id])
-            throw Issue("Codex сменил модель или провайдера. Проверьте настройки.")
+        await preparing?.value
+        try Task.checkCancellation()
+        let id: String
+        if let ready = prepared, ready.model == model, Date().timeIntervalSince(ready.date) < 240 {
+            id = ready.id
+            prepared = nil
+        } else {
+            discardPrepared()
+            id = try await createThread(model: model)
         }
         activeThread = id
         answer = ""
@@ -242,8 +327,12 @@ final class CodexClient {
             if !Task.isCancelled, self?.activeThread == id { self?.cancel(Issue("Время ожидания ответа истекло.")) }
         }
         do {
-            let response = try await call("turn/start",["threadId":id,"input":[["type":"text","text":prompt.text]],"effort":"low",
-                                                       "serviceTier":fast ? (selected.fastTier ?? "default") : "default"])
+            let response = try await call(
+                "turn/start",
+                [
+                    "threadId": id, "input": [["type": "text", "text": prompt.text]], "effort": "low",
+                    "serviceTier": fast ? (selected.fastTier ?? "default") : "default",
+                ])
             if activeThread == id, let turn = response["turn"] as? Object { activeTurn = turn["id"] as? String }
             var last = ""
             for try await part in parts.stream {
@@ -261,7 +350,7 @@ final class CodexClient {
     private func finish() {
         deadline?.cancel()
         deadline = nil
-        if let id = activeThread { fire("thread/unsubscribe",["threadId":id]) }
+        if let id = activeThread { fire("thread/unsubscribe", ["threadId": id]) }
         activeThread = nil
         activeTurn = nil
         stream = nil
@@ -269,7 +358,8 @@ final class CodexClient {
     }
 
     func cancel(_ reason: Error = CancellationError()) {
-        if let t = activeThread, let a = activeTurn { fire("turn/interrupt",["threadId":t,"turnId":a]) }
+        discardPrepared()
+        if let t = activeThread, let a = activeTurn { fire("turn/interrupt", ["threadId": t, "turnId": a]) }
         stream?.finish(throwing: reason)
         finish()
     }
