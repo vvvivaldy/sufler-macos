@@ -28,6 +28,7 @@ final class SessionStore: ObservableObject {
     @Published var prefs = Preferences() {
         didSet {
             if prefs != oldValue && canSavePrefs { vault.write(prefs, file: "preferences.json") }
+            if prefs.triggers != oldValue.triggers { resetCue() }
             if prefs.setID != oldValue.setID {
                 shelf.select(selected)
                 importReport = nil
@@ -412,6 +413,7 @@ final class SessionStore: ObservableObject {
     }
 
     func beginMeeting() {
+        resetCue()
         meeting = Meeting(scenario: prefs.scenario, materials: selected?.title)
         phase = .listening
         display.listen()
@@ -480,7 +482,7 @@ final class SessionStore: ObservableObject {
 
     private func resetCue() {
         cueTimeout?.cancel()
-        cue = ReadingCue()
+        cue = ReadingCue(phrases: prefs.triggers)
         awaitingQuestion = false
     }
 
@@ -575,7 +577,7 @@ final class SessionStore: ObservableObject {
             if who == .me {
                 micPartial = text
                 if phase == .listening, !text.isEmpty,
-                   awaitingQuestion || ReadingCue.remainder(text) != nil {
+                   awaitingQuestion || cue.recognizes(text) {
                     if cue.deadline != nil { cue.extend() }
                     showCue()
                 }

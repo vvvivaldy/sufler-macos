@@ -13,46 +13,6 @@ enum QuestionOrigin: String, Codable {
     }
 }
 
-/// Only the local channel may arm a cue. Ignore punctuation inserted by the
-/// recognizer and tolerate a pause both inside the cue and after it.
-struct ReadingCue {
-    private var prefixAt: Date?
-    private(set) var deadline: Date?
-    mutating func extend() { deadline = Date().addingTimeInterval(10) }
-    private static let lead = try! NSRegularExpression(
-        pattern: #"(?i)^[\s\p{P}]*+(?:ну[\s\p{P}]+)?(?:так[\s\p{P}]+(?:вот[\s\p{P}]+)?(?:вопрос|следующий[\s\p{P}]+вопрос)|следующий[\s\p{P}]+вопрос)(?!\p{L})[\s\p{P}]*"#)
-    static func remainder(_ text: String) -> String? {
-        guard let match = lead.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
-              let range = Range(match.range, in: text) else { return nil }
-        return String(text[range.upperBound...]).clean
-    }
-
-    mutating func receive(_ line: Utterance, list: Bool) -> String? {
-        guard line.speaker == .me else { return nil }
-        let words = QuestionGate.words(line.text)
-        if words == ["так"] || words == ["ну", "так"] {
-            prefixAt = line.at
-            return nil
-        }
-        let separate = prefixAt.map { (0...2.5).contains(line.at.timeIntervalSince($0)) } == true
-        prefixAt = nil
-        let text = separate && words.first == "вопрос" ? "Так " + line.text : line.text
-        if let rest = Self.remainder(text) {
-            deadline = nil
-            if !rest.isEmpty { return rest }
-            if list && words.contains("следующий") { return "Следующий вопрос" }
-            deadline = line.at.addingTimeInterval(10)
-            return nil
-        }
-        if let until = deadline {
-            deadline = nil
-            if until >= line.at { return line.text }
-        }
-        if list && ScreenPage.isListCommand(line.text) { return line.text }
-        return nil
-    }
-}
-
 struct CallInput {
     var line: Utterance
     var origin: QuestionOrigin = .remote

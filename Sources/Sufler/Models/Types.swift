@@ -1,7 +1,7 @@
 import Foundation
 
 enum SuflerVersion {
-    static let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.1.0"
+    static let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.2.0"
 }
 
 struct Issue: LocalizedError, Equatable {
@@ -74,6 +74,12 @@ struct Preferences: Codable, Equatable {
     var model = "gpt-6.1-terra"
     var fast = false
     var sensitivity = Sensitivity.normal
+    // Absent in older versions. An explicit empty list turns off reading cues.
+    private var readingPhrases: [String]?
+    var triggers: [String] {
+        get { readingPhrases ?? ReadingCue.defaults }
+        set { readingPhrases = ReadingCue.unique(newValue) }
+    }
     var overlay = OverlaySettings()
     // Older preferences have only the speech panel. Derive a separate
     // initial position once, without changing the existing panel.

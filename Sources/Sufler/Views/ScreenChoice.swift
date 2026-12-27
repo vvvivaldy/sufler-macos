@@ -3,12 +3,26 @@ import SwiftUI
 struct ScreenChoice: View {
     @ObservedObject var display: ScreenInput
     var voice: Bool
+    var phrases: [String]
+    var editPhrases: (() -> Void)?
+
+    private var subtitle: String {
+        if display.connected {
+            return display.area == VideoRegion.whole ? "Подключено всё окно" : "Подключена выделенная область"
+        }
+        guard voice, let example = phrases.first else { return "Подключите окно с демонстрацией." }
+        let short = example.count > 30 ? String(example.prefix(30)) + "…" : example
+        return "Или скажите «\(short)» и прочтите вопрос вслух."
+    }
+
     var body: some View {
         HStack(spacing: 10) {
-            RowLabel("rectangle.inset.filled.on.rectangle", "Вопросы с экрана",
-                     display.connected ? (display.area == VideoRegion.whole ? "Подключено всё окно" : "Подключена выделенная область")
-                        : (voice ? "Или скажите «Так, вопрос» и прочтите его вслух." : "Подключите окно с демонстрацией."))
+            RowLabel("rectangle.inset.filled.on.rectangle", "Вопросы с экрана", subtitle)
             Spacer()
+            if let editPhrases {
+                Button("Фразы", action: editPhrases).buttonStyle(ActionStyle(dense: true))
+                    .help("Настроить фразы для чтения вопроса вслух")
+            }
             if display.connected {
                 Button("Область") { display.edit() }.buttonStyle(ActionStyle(dense: true))
                 Button { display.close() } label: { Image(systemName: "xmark.circle.fill").font(.title3) }

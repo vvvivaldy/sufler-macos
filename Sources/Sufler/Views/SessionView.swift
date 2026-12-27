@@ -3,12 +3,15 @@ import SwiftUI
 struct SessionView: View {
     @ObservedObject var store: SessionStore
     @State private var testSheet = false
+    @State private var editingPhrases = false
     @State private var question = ""
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 19) {
                 if store.active { LiveView(store: store) } else { setup }
             }.page()
+        }.sheet(isPresented: $editingPhrases) {
+            ReadingCueEditor(phrases: $store.prefs.triggers)
         }.sheet(isPresented: $testSheet) {
             VStack(alignment: .leading, spacing: 17) {
                 Text("Проверить ответ").font(.title2.bold())
@@ -76,8 +79,9 @@ struct SessionView: View {
             }.padding(19)
         }.clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         Tile {
-            ScreenChoice(display: store.display, voice: store.prefs.microphone)
-                .disabled(store.rehearsing || store.importing || store.showingPermissions)
+            ScreenChoice(display: store.display, voice: store.prefs.microphone, phrases: store.prefs.triggers) {
+                editingPhrases = true
+            }.disabled(store.rehearsing || store.importing || store.showingPermissions)
             Divider()
             HStack {
                 RowLabel("person.2", "Сценарий")
@@ -191,7 +195,7 @@ private struct LiveView: View {
             } else {
                 Tile {
                     if !checking {
-                        ScreenChoice(display: store.display, voice: store.prefs.microphone)
+                        ScreenChoice(display: store.display, voice: store.prefs.microphone, phrases: store.prefs.triggers)
                         Divider()
                     }
                     if store.echoActive {
