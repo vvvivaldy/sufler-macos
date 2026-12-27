@@ -48,7 +48,7 @@ final class LayoutTests: XCTestCase {
         }
         let overlay = OverlayController()
         defer { overlay.hide() }
-        overlay.show(settings: OverlaySettings(), hint: .example, progress: false, preview: true, fallback: nil)
+        overlay.show(settings: OverlaySettings(), hints: [.example, .followUp], progress: false, preview: true, fallback: nil)
         let actual = try XCTUnwrap(overlay.panel)
         print("Preview panel:", actual.frame)
         XCTAssertGreaterThan(actual.frame.height, 140)
@@ -59,14 +59,62 @@ final class LayoutTests: XCTestCase {
         let png = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
         content.cacheDisplay(in: content.bounds, to: png)
         try png.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(".build/panel.png"))
-        overlay.show(settings: OverlaySettings(), hint: nil, progress: false, preview: false, fallback: nil)
-        XCTAssertTrue(actual.ignoresMouseEvents)
+        // Preview shows the previous turn, then starts the new one on its own.
+        let scroller = try XCTUnwrap(content.subviews.compactMap { $0 as? NSScrollView }.first)
+        let document = try XCTUnwrap(scroller.documentView)
+        XCTAssertEqual(document.subviews.count, 1)
+        try await Task.sleep(nanoseconds: 1_300_000_000)
+        XCTAssertEqual(document.subviews.count, 2)
+        overlay.jump()
+        try await Task.sleep(nanoseconds: 120_000_000)
+        XCTAssertEqual(document.subviews.count, 2)
+        XCTAssertGreaterThan(scroller.contentView.bounds.minY, 20)
+        let end = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+        content.cacheDisplay(in: content.bounds, to: end)
+        try end.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(".build/history.png"))
+        let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
+            wheelCount: 1, wheel1: 1400, wheel2: 0, wheel3: 0))
+        scroller.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)))
+        try await Task.sleep(nanoseconds: 240_000_000)
+        XCTAssertTrue(overlay.browsing)
+        var fast = OverlaySettings()
+        fast.instant = true
+        let items: [Hint] = [.example, .followUp, Hint(question: "Третий вопрос?", body: "Третий ответ.")]
+        overlay.show(settings: fast, hints: items, progress: true, preview: false, fallback: nil)
+        XCTAssertTrue(overlay.browsing)
+        XCTAssertEqual(document.subviews.count, 3)
+        XCTAssertEqual(scroller.contentView.bounds.minY, 0)
+        overlay.jump()
+        XCTAssertFalse(overlay.browsing)
+        XCTAssertEqual(scroller.contentView.bounds.maxY, document.bounds.maxY, accuracy: 1)
+        try await Task.sleep(nanoseconds: 150_000_000)
+        let point = CGPoint(x: 52, y: actual.frame.height - 22)
+        let date = ProcessInfo.processInfo.systemUptime
+        func mouse(_ type: NSEvent.EventType, _ location: CGPoint) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: date,
+                windowNumber: actual.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        }
+        let start = actual.frame
+        var position: CGPoint?
+        overlay.onDrag = { _, x, y in position = CGPoint(x: x, y: y) }
+        actual.sendEvent(try mouse(.leftMouseDown, point))
+        actual.sendEvent(try mouse(.leftMouseDragged, CGPoint(x: point.x + 82, y: point.y - 47)))
+        actual.sendEvent(try mouse(.leftMouseUp, point))
+        print("Drag", start, "to", actual.frame)
+        XCTAssertNotNil(position)
+        XCTAssertEqual(actual.frame.minX, start.minX + 82, accuracy: 1)
+        XCTAssertEqual(actual.frame.minY, start.minY - 47, accuracy: 1)
+        XCTAssertFalse(actual.isKeyWindow)
+        overlay.hide()
+        XCTAssertTrue(document.subviews.isEmpty)
+        overlay.show(settings: OverlaySettings(), hints: [], progress: false, preview: false, fallback: nil)
+        XCTAssertFalse(actual.ignoresMouseEvents)
         XCTAssertLessThan(actual.frame.height, 100)
         var settings = OverlaySettings()
         settings.width = 400
         settings.size = 34
         settings.y = 1
-        overlay.show(settings: settings, hint: .example, progress: false, preview: false, fallback: nil)
+        overlay.show(settings: settings, hints: [.example, .followUp], progress: false, preview: false, fallback: nil)
         print("Narrow panel:", actual.frame)
         XCTAssertGreaterThan(actual.frame.height, 240)
         XCTAssertEqual(actual.frame.width, 400)

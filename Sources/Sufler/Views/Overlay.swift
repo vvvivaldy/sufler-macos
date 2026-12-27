@@ -26,10 +26,22 @@ private final class DragSurface: NSView {
     var moved: ((NSWindow) -> Void)?
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    private var anchor = CGPoint.zero
+    private var dragged = false
     override func mouseDown(with event: NSEvent) {
+        dragged = false
+        anchor = event.locationInWindow
+        NSCursor.closedHand.push()
+    }
+    override func mouseDragged(with event: NSEvent) {
         guard let window else { return }
-        window.performDrag(with: event)
-        moved?(window)
+        dragged = true
+        let point = window.convertPoint(toScreen: event.locationInWindow)
+        window.setFrameOrigin(CGPoint(x: point.x - anchor.x, y: point.y - anchor.y))
+    }
+    override func mouseUp(with event: NSEvent) {
+        NSCursor.pop()
+        if dragged, let window { moved?(window) }
     }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
 }
@@ -112,73 +124,350 @@ struct PromptCard: View {
     }
 }
 
-@MainActor
-final class OverlayController {
-    private(set) var panel: NSPanel?
-    private var host: NSHostingController<AnyView>?
+private let accent = Color(red: 0.44, green: 0.94, blue: 0.79)
 
+private struct AnswerRow: View {
+    let hint: Hint
+    let number: Int
+    let style: OverlaySettings
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if number > 1 {
+                Rectangle().fill(.white.opacity(0.17)).frame(height: 1).padding(.bottom, 6)
+            }
+            HStack(spacing: 8) {
+                Text(String(format: "%02d", number)).monospacedDigit().foregroundStyle(accent)
+                Text(hint.sourceLabel.isEmpty ? "Готовлю ответ…" : hint.sourceLabel)
+                    .lineLimit(1).truncationMode(.middle).help(hint.sourceLabel)
+                Spacer(minLength: 4)
+                Text(hint.at, format: .dateTime.hour().minute()).monospacedDigit()
+            }
+            .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.7))
+            if style.showQuestion {
+                Text(hint.question).font(.system(size: max(14, style.size * 0.8), weight: .medium))
+                    .foregroundStyle(accent).fixedSize(horizontal: false, vertical: true)
+            }
+            let lines = hint.body.split(separator: "\n").map(String.init)
+            if let first = lines.first {
+                Text(first).font(.system(size: style.size, weight: .semibold)).foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(Array(lines.dropFirst().enumerated()), id: \.offset) { _, line in
+                    HStack(alignment: .firstTextBaseline, spacing: 9) {
+                        Text("•").foregroundStyle(accent)
+                        Text(line.trimmingCharacters(in: CharacterSet(charactersIn: "•–- ")))
+                            .foregroundStyle(.white.opacity(0.92)).fixedSize(horizontal: false, vertical: true)
+                    }.font(.system(size: style.size * 0.9))
+                }
+            }
+            if let problem = hint.problem {
+                Text(problem).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .lineSpacing(2).padding(.horizontal, 19).padding(.top, 11).padding(.bottom, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+private struct FeedHeader: View {
+    let title: String
+    let preview: Bool
+    let collapsed: Bool
+    let browsing: Bool
+    let pending: Bool
+    let count: Int
+    let move: (NSWindow) -> Void
+    let jump: () -> Void
+    let replay: () -> Void
+    let toggle: () -> Void
+    var body: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                Text(title).lineLimit(1).truncationMode(.tail)
+                if count > 0 {
+                    Text("\(count)").monospacedDigit()
+                        .padding(.horizontal, 7).padding(.vertical, 2).background(.white.opacity(0.12), in: Capsule())
+                }
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 13, weight: .semibold)).foregroundStyle(accent)
+            .frame(maxHeight: .infinity)
+            .overlay(DragArea(moved: move).help("Перетащите окно за заголовок"))
+            if !collapsed && (browsing || pending) {
+                Button(action: jump) {
+                    Label(browsing ? "Вниз" : "Сразу", systemImage: browsing ? "arrow.down" : "forward.end.fill")
+                        .font(.system(size: 12, weight: .medium)).padding(.horizontal, 9).frame(height: 25)
+                        .background(.white.opacity(0.1), in: Capsule())
+                }.help(browsing ? "Вернуться к последней подсказке" : "Показать весь полученный текст")
+            }
+            if preview {
+                Button(action: replay) { Image(systemName: "arrow.counterclockwise").frame(width: 20, height: 26) }
+                    .help("Воспроизвести заново")
+            }
+            if preview || count > 0 || collapsed {
+                Button(action: toggle) {
+                    Image(systemName: preview ? "xmark" : (collapsed ? "chevron.down" : "chevron.up"))
+                        .frame(width: 22, height: 26)
+                }.help(preview ? "Закрыть" : (collapsed ? "Развернуть" : "Свернуть"))
+            }
+        }
+        .padding(.horizontal, 16).foregroundStyle(.white.opacity(0.92))
+        .buttonStyle(.plain).environment(\.colorScheme, .dark)
+    }
+}
+
+private final class FeedDocument: NSView {
+    override var isFlipped: Bool { true }
+}
+
+private final class HeaderHost: NSHostingView<FeedHeader> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+@MainActor
+final class OverlayController: NSObject {
+    private(set) var panel: NSPanel?
+    private var header: HeaderHost?
+    private let scroll = NSScrollView()
+    private let document = FeedDocument()
+    private let fade = CAGradientLayer()
+    private var lastPlacement: CGRect?
+    private var rows: [NSHostingController<AnswerRow>] = []
+    private var feed = ReadingFeed()
+    private var settings = OverlaySettings()
+    private var preview = false
+    private var generating = false
+    private var collapsed = false
+    private var fallback: String?
+    private var ticking: Task<Void, Never>?
+    private var updating = false
+    private(set) var browsing = false
     var onClose: (() -> Void)?
     var onDrag: ((UInt32, Double, Double) -> Void)?
 
-    func show(settings: OverlaySettings, hint: Hint?, progress: Bool, preview: Bool, fallback: String?) {
-        guard
-            let screen = NSScreen.screens.first(where: { $0.displayID == settings.screenID }) ?? NSScreen.main
-                ?? NSScreen.screens.first
-        else { return }
-        if panel == nil {
-            let window = NSPanel(
-                contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-            window.isOpaque = false
-            window.backgroundColor = .clear
-            window.hasShadow = true
-            window.level = .floating
-            window.hidesOnDeactivate = false
-            window.isReleasedWhenClosed = false
-            window.isFloatingPanel = true
-            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
-            window.animationBehavior = .none
-            window.isExcludedFromWindowsMenu = true
-            let content = NSHostingController(rootView: AnyView(EmptyView()))
-            content.sizingOptions = []
-            window.contentViewController = content
-            panel = window
-            host = content
+    private var compact: Bool { collapsed || feed.items.isEmpty }
+
+    func show(settings: OverlaySettings, hints: [Hint], progress: Bool, preview: Bool, fallback: String?) {
+        let changedSpeed = settings.wordsPerMinute != self.settings.wordsPerMinute
+        if changedSpeed || settings.instant { stopTimer() }
+        self.settings = settings
+        self.preview = preview
+        self.generating = progress
+        self.fallback = fallback
+        if preview && hints.count == 2 && feed.items.isEmpty {
+            feed.update([hints[0]], instant: true)
         }
-        guard let panel, let host else { return }
-        panel.ignoresMouseEvents = !preview
-        let area = screen.visibleFrame.insetBy(dx: 10, dy: 10)
-        let width = min(area.width, hint == nil && fallback == nil ? 152 : settings.width)
-        var style = settings
-        var size = CGSize(width: width, height: 60)
-        repeat {
-            let card = PromptCard(settings: style, hint: hint, progress: progress, preview: preview, fallback: fallback)
-                .frame(width: width).fixedSize(horizontal: false, vertical: true)
-                .overlay(alignment: .topTrailing) {
-                    if preview {
-                        ZStack(alignment: .topTrailing) {
-                            DragArea { [weak self] window in
-                                guard let screen = window.screen else { return }
-                                let (x, y) = PanelGeometry.position(
-                                    window.frame, in: screen.visibleFrame.insetBy(dx: 10, dy: 10))
-                                self?.onDrag?(screen.displayID, x, y)
-                            }
-                            Button { [weak self] in
-                                self?.onClose?()
-                            } label: {
-                                Image(systemName: "xmark.circle.fill").font(.system(size: 16)).foregroundStyle(
-                                    .white.opacity(0.8))
-                            }.buttonStyle(.plain).padding(14).help("Скрыть окно")
-                        }
-                    }
-                }
-            host.rootView = AnyView(card)
-            size.height = max(52, ceil(host.sizeThatFits(in: CGSize(width: width, height: 10000)).height))
-            style.size -= 2
-        } while size.height > area.height && style.size >= 13
-        let target = PanelGeometry.place(size, in: area, x: settings.x, y: settings.y)
-        panel.setFrame(target, display: true, animate: false)
-        if !panel.isVisible { panel.orderFrontRegardless() }
+        feed.update(hints, instant: settings.instant)
+        if panel == nil { build() }
+        place()
+        render()
+        if panel?.isVisible != true { panel?.orderFrontRegardless() }
     }
 
-    func hide() { panel?.orderOut(nil) }
+    private func build() {
+        let window = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                             backing: .buffered, defer: false)
+        window.title = "Суфлёр • Подсказки"
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = true
+        window.level = .floating
+        window.hidesOnDeactivate = false
+        window.isReleasedWhenClosed = false
+        window.isFloatingPanel = true
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
+        window.animationBehavior = .none
+        window.isExcludedFromWindowsMenu = true
+        let canvas = NSView()
+        canvas.wantsLayer = true
+        canvas.layer?.cornerRadius = 17
+        canvas.layer?.cornerCurve = .continuous
+        canvas.layer?.masksToBounds = true
+        canvas.layer?.borderColor = NSColor.white.withAlphaComponent(0.19).cgColor
+        canvas.layer?.borderWidth = 1
+        window.contentView = canvas
+        let bar = HeaderHost(rootView: makeHeader())
+        bar.sizingOptions = []
+        canvas.addSubview(bar)
+        self.header = bar
+        scroll.wantsLayer = true
+        fade.colors = [NSColor.clear.cgColor, NSColor.black.cgColor]
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.scrollerStyle = .overlay
+        scroll.scrollerKnobStyle = .light
+        scroll.autohidesScrollers = true
+        scroll.verticalScrollElasticity = .none
+        scroll.documentView = document
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(didScroll),
+            name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        canvas.addSubview(scroll)
+        panel = window
+    }
+
+    private func makeHeader() -> FeedHeader {
+        let status = feed.items.isEmpty ? (fallback ?? "Слушаю")
+            : (generating && !collapsed ? "Готовлю ответ…" : "Подсказки")
+        return FeedHeader(title: preview ? "Предпросмотр" : status, preview: preview, collapsed: collapsed,
+            browsing: browsing, pending: feed.pending, count: feed.items.count,
+            move: { [weak self] window in
+                guard let self, let screen = window.screen else { return }
+                let (x, y) = PanelGeometry.position(window.frame, in: screen.visibleFrame.insetBy(dx: 10, dy: 10))
+                self.settings.screenID = screen.displayID
+                self.settings.x = x
+                self.settings.y = y
+                self.lastPlacement = nil
+                self.onDrag?(screen.displayID, x, y)
+                self.place()
+            },
+            jump: { [weak self] in self?.jump() },
+            replay: { [weak self] in
+                guard let self else { return }
+                let items = self.feed.items
+                self.stopTimer()
+                self.feed = ReadingFeed()
+                self.browsing = false
+                self.show(settings: self.settings, hints: items, progress: self.generating, preview: true,
+                          fallback: self.fallback)
+            },
+            toggle: { [weak self] in
+                guard let self else { return }
+                if self.preview { self.onClose?() }
+                else {
+                    self.collapsed.toggle()
+                    self.place()
+                    self.render()
+                }
+            })
+    }
+
+    private func place() {
+        guard let panel, let screen = NSScreen.screens.first(where: { $0.displayID == settings.screenID })
+            ?? NSScreen.main ?? NSScreen.screens.first else { return }
+        updating = true
+        defer { updating = false }
+        let area = screen.visibleFrame.insetBy(dx: 10, dy: 10)
+        let narrow = collapsed || (compact && fallback == nil)
+        let size = CGSize(width: narrow ? 210 : settings.width, height: compact ? 44 : settings.height)
+        let target = PanelGeometry.place(size, in: area, x: settings.x, y: settings.y)
+        // Incoming tokens must not snap the panel back during a drag.
+        if lastPlacement != target {
+            panel.setFrame(target, display: true, animate: false)
+            lastPlacement = target
+        }
+        panel.contentView?.layer?.backgroundColor = NSColor(srgbRed: 0.034, green: 0.078, blue: 0.102,
+                                                           alpha: settings.opacity).cgColor
+        header?.frame = CGRect(x: 0, y: target.height - 44, width: target.width, height: 44)
+        scroll.isHidden = compact
+        if !compact {
+            scroll.frame = CGRect(x: 0, y: 7, width: target.width, height: max(0, target.height - 51))
+            scroll.layoutSubtreeIfNeeded()
+        }
+    }
+
+    private func render() {
+        updating = true
+        defer { updating = false }
+        header?.rootView = makeHeader()
+        let count = feed.items.isEmpty ? 0 : feed.index + 1
+        while rows.count > count { rows.removeLast().view.removeFromSuperview() }
+        let offset = scroll.contentView.bounds.minY
+        let width = scroll.contentSize.width
+        if !compact && width > 0 {
+            var top: CGFloat = 0
+            for i in 0..<count {
+                let item = i == feed.index ? feed.active! : feed.items[i]
+                let row = AnswerRow(hint: item, number: i + 1, style: settings)
+                let host: NSHostingController<AnswerRow>
+                if i < rows.count {
+                    host = rows[i]
+                    if host.rootView.hint != item || host.rootView.style != settings || host.view.frame.width != width {
+                        host.rootView = row
+                    } else if top == host.view.frame.minY {
+                        top += host.view.frame.height
+                        continue
+                    }
+                } else {
+                    host = NSHostingController(rootView: row)
+                    host.sizingOptions = []
+                    document.addSubview(host.view)
+                    rows.append(host)
+                }
+                let height = ceil(host.sizeThatFits(in: CGSize(width: width, height: 10000)).height)
+                host.view.frame = CGRect(x: 0, y: top, width: width, height: height)
+                top += height
+            }
+            document.setFrameSize(CGSize(width: width, height: max(top, scroll.contentSize.height)))
+            let bottom = max(0, top - scroll.contentSize.height)
+            scroll.contentView.scroll(to: CGPoint(x: 0, y: browsing ? min(bottom, offset) : bottom))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            updateFade()
+            if browsing && bottom <= offset + 3 {
+                browsing = false
+                header?.rootView = makeHeader()
+            }
+        }
+        schedule()
+    }
+
+    private func updateFade() {
+        guard let layer = scroll.layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        fade.frame = layer.bounds
+        let top: CGFloat = scroll.isFlipped ? 0 : 1
+        fade.startPoint = CGPoint(x: 0.5, y: top)
+        let depth = 17 / max(1, layer.bounds.height)
+        fade.endPoint = CGPoint(x: 0.5, y: top == 0 ? depth : 1 - depth)
+        layer.mask = scroll.contentView.bounds.minY > 2 ? fade : nil
+    }
+
+    @objc private func didScroll() {
+        guard !updating, !compact else { return }
+        updateFade()
+        let away = document.frame.height - scroll.contentView.bounds.maxY > 3
+        if browsing != away {
+            browsing = away
+            header?.rootView = makeHeader()
+        }
+    }
+
+    func jump() {
+        stopTimer()
+        if !browsing { feed.finish() }
+        browsing = false
+        render()
+    }
+
+    private func schedule() {
+        guard feed.pending else { stopTimer(); return }
+        guard ticking == nil else { return }
+        let delay = feed.delay(at: settings.wordsPerMinute)
+        ticking = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.ticking = nil
+            self.feed.step()
+            self.render()
+        }
+    }
+
+    private func stopTimer() {
+        ticking?.cancel()
+        ticking = nil
+    }
+
+    func hide() {
+        stopTimer()
+        panel?.orderOut(nil)
+        lastPlacement = nil
+        feed = ReadingFeed()
+        rows.forEach { $0.view.removeFromSuperview() }
+        rows = []
+        collapsed = false
+        browsing = false
+    }
 }

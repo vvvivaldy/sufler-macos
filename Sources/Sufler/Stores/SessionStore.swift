@@ -64,7 +64,6 @@ final class SessionStore: ObservableObject {
     private var gate = QuestionGate()
     private var search = MaterialIndex()
     private var delayed: Task<Void, Never>?
-    private var fade: Task<Void, Never>?
     private var responding: Task<Void, Never>?
     private var queue: [Utterance] = []
     private var progressID = UUID()
@@ -205,13 +204,19 @@ final class SessionStore: ObservableObject {
         overlay?.hide()
     }
 
+    var sessionHints: [Hint] {
+        var items = meeting?.hints ?? []
+        if let current, items.last?.id != current.id { items.append(current) }
+        return items
+    }
+
     func refreshPanel() {
         guard let overlay else { return }
         if phase == .listening || rehearsing {
             overlay.show(
-                settings: prefs.overlay, hint: current, progress: generating, preview: rehearsing, fallback: warning)
+                settings: prefs.overlay, hints: sessionHints, progress: generating, preview: rehearsing, fallback: warning)
         } else if previewing {
-            overlay.show(settings: prefs.overlay, hint: .example, progress: false, preview: true, fallback: nil)
+            overlay.show(settings: prefs.overlay, hints: [.example, .followUp], progress: false, preview: true, fallback: nil)
         } else {
             overlay.hide()
         }
@@ -305,7 +310,6 @@ final class SessionStore: ObservableObject {
         synthesizer?.stopSpeaking(at: .immediate)
         synthesizer = nil
         delayed?.cancel()
-        fade?.cancel()
         cancelAnswer()
         queue = []
         overlay?.hide()
@@ -418,7 +422,6 @@ final class SessionStore: ObservableObject {
 
     private func next() {
         guard !generating, phase == .listening || rehearsing, !queue.isEmpty else { return }
-        fade?.cancel()
         var line = queue.removeFirst()
         if queue.count > 1 {
             line.text = ([line.text] + queue.map(\.text)).joined(separator: " ")
@@ -481,14 +484,6 @@ final class SessionStore: ObservableObject {
                 next()
             } else if phase == .listening {
                 if current?.problem == nil { client.prepareTurn(model: prefs.model) }
-                guard prefs.overlay.hideDelay > 0 else { return }
-                fade = Task {
-                    try? await Task.sleep(nanoseconds: UInt64(max(1, prefs.overlay.hideDelay)) * 1_000_000_000)
-                    if !Task.isCancelled {
-                        current = nil
-                        refreshPanel()
-                    }
-                }
             }
         }
     }

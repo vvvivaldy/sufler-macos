@@ -55,26 +55,27 @@ struct LayoutView: View {
                     SliderRow(
                         title: "Ширина", value: $store.prefs.overlay.width, range: 400...960, step: 10, unit: "пт")
                     SliderRow(
+                        title: "Высота", value: $store.prefs.overlay.height, range: 180...600, step: 10, unit: "пт")
+                    SliderRow(
                         title: "Размер текста", value: $store.prefs.overlay.size, range: 15...34, step: 1, unit: "пт")
                     SliderRow(
                         title: "Плотность фона", value: $store.prefs.overlay.opacity, range: 0.48...1, step: 0.01,
                         unit: "%", factor: 100)
                     Divider()
+                    SliderRow(
+                        title: "Скорость текста", value: $store.prefs.overlay.wordsPerMinute, range: 90...480,
+                        step: 15, unit: "сл/мин")
+                        .disabled(store.prefs.overlay.instant)
                     HStack {
-                        Toggle("Показывать вопрос", isOn: $store.prefs.overlay.showQuestion)
+                        Toggle("Без задержки", isOn: $store.prefs.overlay.instant)
                         Spacer()
-                        Picker("Скрывать ответ", selection: $store.prefs.overlay.hideDelay) {
-                            Text("Через 15 с").tag(15)
-                            Text("Через 30 с").tag(30)
-                            Text("Через 60 с").tag(60)
-                            Text("При новом вопросе").tag(0)
-                        }.fixedSize()
+                        Toggle("Показывать вопрос", isOn: $store.prefs.overlay.showQuestion)
                     }
                 }
                 HStack(alignment: .top, spacing: 20) {
                     Note(
                         text:
-                            "Перетащите миниатюру или само окно предпросмотра. Во время звонка клики проходят сквозь подсказку. При показе экрана делитесь отдельным окном.",
+                            "Тяните за заголовок, чтобы переместить окно. Прокрутите вверх, чтобы перечитать ответы. Кнопка «Вниз» вернёт к новым подсказкам.",
                         icon: "hand.draw")
                     Spacer()
                     Button("Сбросить вид") { store.prefs.overlay = OverlaySettings() }.buttonStyle(
@@ -98,7 +99,7 @@ private struct MiniScreen: View {
             let size = geo.size
             let card = CGSize(
                 width: min(size.width, size.width * settings.width / w),
-                height: min(size.height, size.height * (settings.showQuestion ? 9.5 : 8) * settings.size / h))
+                height: min(size.height, size.height * settings.height / h))
             let dx = size.width - card.width
             let dy = size.height - card.height
             ZStack(alignment: .topLeading) {
@@ -141,7 +142,7 @@ private struct SliderRow: View {
             Text(title).frame(width: 130, alignment: .leading)
             Slider(value: $value, in: range, step: step).controlSize(.small)
             Text("\(Int((value*factor).rounded())) \(unit)").monospacedDigit().foregroundStyle(.secondary).frame(
-                width: 65, alignment: .trailing)
+                width: 85, alignment: .trailing)
         }
     }
 }

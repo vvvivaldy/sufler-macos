@@ -210,15 +210,27 @@ private struct LiveView: View {
                         "Индикатор может реагировать на шум. Ориентируйтесь на текст в каждой строке. Если звука нет, проверьте разрешения в разделе «Подключение»."
                 )
             } else {
-                if let hint = store.current {
-                    PromptCard(settings: store.prefs.overlay, hint: hint, progress: store.generating, compact: true)
-                }
                 Tile {
                     RowLabel("text.alignleft", "Последние реплики")
                     if let call = store.meeting, !call.transcript.isEmpty {
                         ForEach(call.transcript.suffix(7).reversed()) { line in SpeechLine(line: line) }
                     } else {
                         Text("Жду речь. Подсказки появятся автоматически.").foregroundStyle(.secondary)
+                    }
+                }
+                let hints = store.sessionHints
+                if !hints.isEmpty {
+                    HStack {
+                        RowLabel("text.bubble", "Подсказки")
+                        Spacer()
+                        Text("\(hints.count)").foregroundStyle(.secondary)
+                    }
+                    LazyVStack(spacing: 12) {
+                        ForEach(hints.reversed()) { hint in
+                            PromptCard(settings: store.prefs.overlay, hint: hint,
+                                       progress: store.generating && hint.id == store.current?.id, compact: true)
+                                .textSelection(.enabled)
+                        }
                     }
                 }
                 Note(

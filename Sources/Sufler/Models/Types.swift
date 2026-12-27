@@ -81,7 +81,22 @@ struct OverlaySettings: Codable, Equatable {
     var width: Double = 640
     var opacity: Double = 0.93
     var showQuestion = true
-    var hideDelay = 30
+    // Optional on disk to retain settings saved by 1.0 and 1.1.
+    private var readingSpeed: Double?
+    private var panelHeight: Double?
+    private var immediate: Bool?
+    var instant: Bool {
+        get { immediate ?? false }
+        set { immediate = newValue }
+    }
+    var wordsPerMinute: Double {
+        get { readingSpeed ?? 240 }
+        set { readingSpeed = newValue }
+    }
+    var height: Double {
+        get { panelHeight ?? 300 }
+        set { panelHeight = newValue }
+    }
 }
 
 struct Material: Identifiable, Codable, Hashable {
@@ -116,6 +131,11 @@ struct Hint: Identifiable, Codable, Equatable {
     var sources: [String] = []
     var problem: String?
     var sourceLabel: String { sources.joined(separator: " · ") }
+    static let followUp = Hint(
+        question: "Как понять, что пилот прошёл успешно?",
+        body: "Сравним время на одну заявку до и после запуска.\n• Заранее договоримся о целевом показателе.\n• В пятницу обсудим результаты с командой.",
+        sources: ["Общие знания"]
+    )
     static let example = Hint(
         question: "Сколько времени займёт внедрение?",
         body:
