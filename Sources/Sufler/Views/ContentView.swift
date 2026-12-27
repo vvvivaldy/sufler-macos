@@ -21,6 +21,7 @@ struct ContentView: View {
         .tint(Color.pine)
         .frame(minWidth: 875, minHeight: 605)
         .ignoresSafeArea(.container, edges: .top)
+        .modifier(ScreenSheet(display: store.display))
         .sheet(isPresented: $store.showingPermissions) {
             PermissionsView(store: store).interactiveDismissDisabled()
         }

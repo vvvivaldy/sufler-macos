@@ -4,6 +4,22 @@ import XCTest
 @testable import Sufler
 
 final class FollowUpTests: XCTestCase {
+    func testMissingTopicTagAndTopicSwitch() {
+        let root = "Назовите основные этапы процесса."
+        let previous = Hint(question: "Что было упущено?",
+                            body: "Мы пропустили тестирование. Анализ, проектирование, разработка, тестирование, запуск.",
+                            topic: root)
+        let call = Meeting(scenario: .study, hints: [previous])
+        let line = Utterance(speaker: .other, text: "Теперь в обратном порядке.")
+        let memory = ReplyContext(line: line, meeting: call)
+        let answer = "Запуск, тестирование, разработка, проектирование, анализ."
+        XCTAssertEqual(memory.topicForAnswer(answer, input: CallInput(line: line), marked: false), root)
+        XCTAssertNil(memory.topicForAnswer("Экономия — 120 тысяч рублей.", input: CallInput(line: line), marked: false))
+        XCTAssertNil(memory.topicForAnswer(answer, input: CallInput(line: line, origin: .screen), marked: true))
+        let change = Utterance(speaker: .other, text: "Какие исследования подтверждают эффективность покрытия модульными тестами?")
+        XCTAssertNil(memory.topicForAnswer(answer, input: CallInput(line: change), marked: false))
+    }
+
     func testPunctuationLostBetweenTurns() {
         var gate = QuestionGate()
         let opening = Utterance(speaker: .other, text: "Какие этапы проекта вы знаете?")

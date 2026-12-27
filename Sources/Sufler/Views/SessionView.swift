@@ -76,6 +76,9 @@ struct SessionView: View {
             }.padding(19)
         }.clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         Tile {
+            ScreenChoice(display: store.display, voice: store.prefs.microphone)
+                .disabled(store.rehearsing || store.importing || store.showingPermissions)
+            Divider()
             HStack {
                 RowLabel("person.2", "Сценарий")
                 Spacer()
@@ -118,7 +121,7 @@ struct SessionView: View {
                     .disabled(store.selectedModel?.fastTier == nil)
                     .help("Ускоренная генерация может расходовать больше квоты ChatGPT.")
             }.toggleStyle(.switch).controlSize(.small)
-        }.disabled(store.locked)
+        }.disabled(store.rehearsing || store.importing || store.preparingIndex || store.showingPermissions)
         HStack(spacing: 10) {
             Button {
                 store.start(test: true)
@@ -159,11 +162,16 @@ private struct LiveView: View {
                 .frame(maxWidth: .infinity, minHeight: 380)
         } else {
             Heading(
-                checking ? "Проверка звука" : "Сеанс идёт",
+                checking ? "Проверка звука" : store.paused ? "На паузе" : "Сеанс идёт",
                 checking ? "Без отправки в ChatGPT и сохранения истории" : store.prefs.scenario.title
             ) {
                 if let time = store.meeting?.started {
                     Text(time, style: .timer).font(.title3.monospacedDigit()).frame(width: 80)
+                }
+                if !checking {
+                    Button { store.togglePause() } label: {
+                        Label(store.paused ? "Продолжить" : "Пауза", systemImage: store.paused ? "play.fill" : "pause.fill")
+                    }.buttonStyle(ActionStyle(featured: store.paused))
                 }
                 Button {
                     store.stop()
@@ -173,19 +181,32 @@ private struct LiveView: View {
                 .buttonStyle(ActionStyle(featured: true, destructive: true))
             }
             if let warning = store.warning { Note(text: warning, icon: "exclamationmark.triangle") }
-            Tile {
-                if store.echoActive {
-                    Label("Эхоподавление включено", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(Color.sea).font(.system(size: 12, weight: .semibold))
+            if store.paused {
+                Tile {
+                    RowLabel("pause.circle", "Подсказки, распознавание и история на паузе",
+                             "«Продолжить» начнёт слушать с этого момента. Если вы пропустили вопрос, верните до 8 с звука приложений из памяти Mac.")
+                    Button("Продолжить с последними 8 с") { store.togglePause(rewind: true) }
+                        .buttonStyle(ActionStyle(dense: true))
                 }
-                Meter(
-                    title: "Собеседник", level: store.remoteLevel, heard: store.heardRemote,
-                    partial: store.remotePartial, result: checking ? (store.testLines[.other] ?? "") : nil)
-                if store.prefs.microphone {
-                    Divider()
+            } else {
+                Tile {
+                    if !checking {
+                        ScreenChoice(display: store.display, voice: store.prefs.microphone)
+                        Divider()
+                    }
+                    if store.echoActive {
+                        Label("Эхоподавление включено", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(Color.sea).font(.system(size: 12, weight: .semibold))
+                    }
                     Meter(
-                        title: "Микрофон", level: store.micLevel, heard: store.heardMic, partial: store.micPartial,
-                        result: checking ? (store.testLines[.me] ?? "") : nil)
+                        title: "Собеседник", level: store.remoteLevel, heard: store.heardRemote,
+                        partial: store.remotePartial, result: checking ? (store.testLines[.other] ?? "") : nil)
+                    if store.prefs.microphone {
+                        Divider()
+                        Meter(
+                            title: "Микрофон", level: store.micLevel, heard: store.heardMic, partial: store.micPartial,
+                            result: checking ? (store.testLines[.me] ?? "") : nil)
+                    }
                 }
             }
             if checking {
@@ -218,7 +239,8 @@ private struct LiveView: View {
                     if let call = store.meeting, !call.transcript.isEmpty {
                         ForEach(call.transcript.suffix(7).reversed()) { line in SpeechLine(line: line) }
                     } else {
-                        Text("Жду речь. Подсказки появятся автоматически.").foregroundStyle(.secondary)
+                        Text(store.paused ? "Пока нет записанных реплик." : "Жду речь. Подсказки появятся автоматически.")
+                            .foregroundStyle(.secondary)
                     }
                 }
                 let hints = store.sessionHints

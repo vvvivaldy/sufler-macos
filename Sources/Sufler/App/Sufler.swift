@@ -75,6 +75,12 @@ struct SessionActions: View {
     @ObservedObject var store: SessionStore
     var body: some View {
         if store.active {
+            if store.phase == .listening {
+                Button(store.paused ? "Продолжить" : "Пауза") { store.togglePause() }
+                if store.paused {
+                    Button("Продолжить с последними 8 с") { store.togglePause(rewind: true) }
+                }
+            }
             Button("Остановить") { store.stop() }
                 .keyboardShortcut(".", modifiers: [.command, .shift])
                 .disabled(store.phase == .preparing || store.phase == .finishing)
@@ -82,7 +88,7 @@ struct SessionActions: View {
             Button("Начать сеанс") { store.start() }
                 .disabled(store.locked || (!store.connected && store.selected?.materials.isEmpty != false))
             Button(store.watching ? "Скрыть окно" : "Предпросмотр") { store.togglePreview() }
-                .disabled(store.showingPermissions)
+                .disabled(store.showingPermissions || store.choosingScreen)
         }
     }
 }

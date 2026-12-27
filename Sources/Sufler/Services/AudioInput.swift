@@ -188,7 +188,8 @@ final class AudioInput {
             let input = VoiceInput()
             do {
                 try input.start(
-                    receiver: { [engine] in engine.feed($0, hz: $1, from: .me, at: $2) }, problem: { emit(.issue($0)) })
+                    receiver: { [engine] in engine.feed($0, hz: $1, from: .me, at: $2) },
+                    problem: { [engine] in engine.report($0) })
                 microphone = input
             } catch {
                 input.stop()
@@ -202,6 +203,9 @@ final class AudioInput {
             throw error
         }
     }
+
+    func pause() { engine.pause() }
+    func resume(rewind: Bool, emit: @escaping (SpeechEvent) -> Void) { engine.resume(rewind: rewind, emit: emit) }
 
     func stop() {
         tap.stop()

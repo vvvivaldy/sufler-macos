@@ -176,25 +176,27 @@ private struct FeedHeader: View {
     let browsing: Bool
     let pending: Bool
     let count: Int
+    let paused: Bool
+    let pause: (Bool) -> Void
     let move: (NSWindow) -> Void
     let jump: () -> Void
     let replay: () -> Void
     let toggle: () -> Void
     var body: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 8) {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
                 Text(title).lineLimit(1).truncationMode(.tail)
-                if count > 0 {
+                if count > 0 && !paused {
                     Text("\(count)").monospacedDigit()
                         .padding(.horizontal, 7).padding(.vertical, 2).background(.white.opacity(0.12), in: Capsule())
                 }
                 Spacer(minLength: 0)
             }
-            .font(.system(size: 13, weight: .semibold)).foregroundStyle(accent)
+            .font(.system(size: 13, weight: .semibold)).foregroundStyle(paused ? Color.orange : accent)
             .frame(maxHeight: .infinity)
             .overlay(DragArea(moved: move).help("Перетащите окно за заголовок"))
-            if !collapsed && (browsing || pending) {
+            if !paused && !collapsed && (browsing || pending) {
                 Button(action: jump) {
                     Label(browsing ? "Вниз" : "Сразу", systemImage: browsing ? "arrow.down" : "forward.end.fill")
                         .font(.system(size: 12, weight: .medium)).padding(.horizontal, 9).frame(height: 25)
@@ -204,6 +206,26 @@ private struct FeedHeader: View {
             if preview {
                 Button(action: replay) { Image(systemName: "arrow.counterclockwise").frame(width: 20, height: 26) }
                     .help("Воспроизвести заново")
+            } else {
+                if paused {
+                    Button { pause(true) } label: {
+                        Label("8 с", systemImage: "gobackward").font(.system(size: 13, weight: .semibold))
+                            .padding(.horizontal, 10).frame(height: 30)
+                            .background(.white.opacity(0.13), in: Capsule())
+                    }
+                    .accessibilityLabel("Продолжить с последними 8 секундами")
+                    .help("Продолжить и распознать до 8 последних секунд звука приложений")
+                }
+                Button { pause(false) } label: {
+                    Label(paused ? "Продолжить" : "Пауза", systemImage: paused ? "play.fill" : "pause.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: 115, height: 30)
+                        .foregroundStyle(paused ? Color.black : accent)
+                        .background(paused ? accent : accent.opacity(0.14), in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .help(paused ? "Продолжить с текущего момента. Звук из паузы будет удалён." :
+                        "Приостановить распознавание и подсказки. В памяти останутся до 8 с системного звука.")
             }
             if preview || count > 0 || collapsed {
                 Button(action: toggle) {
@@ -238,17 +260,25 @@ final class OverlayController: NSObject {
     private var settings = OverlaySettings()
     private var preview = false
     private var generating = false
+    private var paused = false
+    private var listeningForCue = false
+    private var hasList = false
     private var collapsed = false
     private var fallback: String?
     private var ticking: Task<Void, Never>?
     private var updating = false
     private(set) var browsing = false
     var onClose: (() -> Void)?
+    var onPause: ((Bool) -> Void)?
     var onDrag: ((UInt32, Double, Double) -> Void)?
 
     private var compact: Bool { collapsed || feed.items.isEmpty }
 
-    func show(settings: OverlaySettings, hints: [Hint], progress: Bool, preview: Bool, fallback: String?) {
+    func show(settings: OverlaySettings, hints: [Hint], progress: Bool, preview: Bool, fallback: String?,
+              paused: Bool = false, listeningForCue: Bool = false, hasList: Bool = false) {
+        self.paused = paused
+        self.listeningForCue = listeningForCue
+        self.hasList = hasList
         let changedSpeed = settings.wordsPerMinute != self.settings.wordsPerMinute
         if changedSpeed || settings.instant { stopTimer() }
         self.settings = settings
@@ -308,10 +338,16 @@ final class OverlayController: NSObject {
     }
 
     private func makeHeader() -> FeedHeader {
-        let status = feed.items.isEmpty ? (fallback ?? "Слушаю")
-            : (generating && !collapsed ? "Готовлю ответ…" : "Подсказки")
+        let status: String
+        if paused { status = "Пауза" }
+        else if listeningForCue { status = "Слушаю вопрос" }
+        else if let fallback { status = fallback }
+        else if generating && !collapsed { status = "Готовлю ответ…" }
+        else if hasList { status = "Назовите номер" }
+        else { status = feed.items.isEmpty ? "Слушаю" : "Подсказки" }
         return FeedHeader(title: preview ? "Предпросмотр" : status, preview: preview, collapsed: collapsed,
             browsing: browsing, pending: feed.pending, count: feed.items.count,
+            paused: paused, pause: { [weak self] rewind in self?.onPause?(rewind) },
             move: { [weak self] window in
                 guard let self, let screen = window.screen else { return }
                 let (x, y) = PanelGeometry.position(window.frame, in: screen.visibleFrame.insetBy(dx: 10, dy: 10))
@@ -350,7 +386,8 @@ final class OverlayController: NSObject {
         defer { updating = false }
         let area = screen.visibleFrame.insetBy(dx: 10, dy: 10)
         let narrow = collapsed || (compact && fallback == nil)
-        let size = CGSize(width: narrow ? 210 : settings.width, height: compact ? 44 : settings.height)
+        let size = CGSize(width: narrow ? min(settings.width, 366) : settings.width,
+                          height: compact ? 44 : settings.height)
         let target = PanelGeometry.place(size, in: area, x: settings.x, y: settings.y)
         // Incoming tokens must not snap the panel back during a drag.
         if lastPlacement != target {

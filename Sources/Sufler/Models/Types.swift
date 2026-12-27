@@ -67,7 +67,7 @@ struct Preferences: Codable, Equatable {
     var brief = ""
     var setID: UUID?
     var microphone = true
-    var model = "gpt-6-luna"
+    var model = "gpt-6.1-terra"
     var fast = false
     var sensitivity = Sensitivity.normal
     var overlay = OverlaySettings()
@@ -131,7 +131,12 @@ struct Hint: Identifiable, Codable, Equatable {
     var sources: [String] = []
     var problem: String?
     var topic: String?
-    var sourceLabel: String { sources.joined(separator: " · ") }
+    var origin: QuestionOrigin?
+    var sourceLabel: String {
+        let label = origin?.title ?? ""
+        let details = sources.filter { origin != .screen || $0 != "Данные экрана" }
+        return ([label] + details).filter { !$0.isEmpty }.joined(separator: " · ")
+    }
     static let followUp = Hint(
         question: "Как понять, что пилот прошёл успешно?",
         body: "Сравним время на одну заявку до и после запуска.\n• Заранее договоримся о целевом показателе.\n• В пятницу обсудим результаты с командой.",

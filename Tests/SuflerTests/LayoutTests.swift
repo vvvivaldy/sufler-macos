@@ -119,6 +119,48 @@ final class LayoutTests: XCTestCase {
         XCTAssertGreaterThan(actual.frame.height, 240)
         XCTAssertEqual(actual.frame.width, 400)
         XCTAssertTrue(actual.screen?.visibleFrame.contains(actual.frame) == true)
+        func capture(_ name: String) async throws {
+            try await Task.sleep(nanoseconds: 120_000_000)
+            content.layoutSubtreeIfNeeded()
+            let rep = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+            content.cacheDisplay(in: content.bounds, to: rep)
+            let data = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+            try data.write(to: dir.appendingPathComponent(".build/\(name).png"))
+        }
+        func press(_ distanceFromRight: CGFloat) async throws {
+            let p = CGPoint(x: actual.frame.width - distanceFromRight, y: actual.frame.height - 22)
+            actual.sendEvent(try mouse(.leftMouseDown, p))
+            actual.sendEvent(try mouse(.leftMouseUp, p))
+            try await Task.sleep(nanoseconds: 80_000_000)
+        }
+        var actions: [Bool] = []
+        overlay.onPause = { actions.append($0) }
+        try await capture("small")
+        try await press(95)
+        XCTAssertEqual(actions, [false])
+        overlay.show(settings: settings, hints: [.example, .followUp], progress: false, preview: false,
+                     fallback: nil, paused: true)
+        try await capture("pause")
+        try await press(95)
+        try await press(200)
+        XCTAssertEqual(actions, [false, false, true])
+        XCTAssertFalse(actual.isKeyWindow)
+        overlay.hide()
+        overlay.show(settings: settings, hints: [], progress: false, preview: false, fallback: nil, paused: true)
+        try await capture("compact")
+        try await press(70)
+        try await press(170)
+        XCTAssertEqual(actions, [false, false, true, false, true])
+        store.beginMeeting()
+        store.meeting?.hints = [.example]
+        store.togglePause()
+        try await Task.sleep(nanoseconds: 180_000_000)
+        window.displayIfNeeded()
+        let paused = try XCTUnwrap(hosted.bitmapImageRepForCachingDisplay(in: hosted.bounds))
+        hosted.cacheDisplay(in: hosted.bounds, to: paused)
+        try paused.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(".build/pause-main.png"))
+        store.stop()
+        for _ in 0..<100 where store.active { try await Task.sleep(nanoseconds: 20_000_000) }
         window.close()
     }
 }

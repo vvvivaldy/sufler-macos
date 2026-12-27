@@ -241,7 +241,7 @@ final class CodexClient {
         if server?.isRunning == true, !models.isEmpty { return models }
         let task = Task { () throws -> [ModelChoice] in
             try start()
-            _ = try await call("initialize", ["clientInfo": ["name": "sufler", "title": "Sufler", "version": "1.4.0"]])
+            _ = try await call("initialize", ["clientInfo": ["name": "sufler", "title": "Sufler", "version": "2.0.0"]])
             try send(["method": "initialized", "params": Object()])
             try await verifyAccount()
             let result = try await call("model/list", [:])
@@ -359,13 +359,24 @@ final class CodexClient {
             if !Task.isCancelled, self?.activeThread == id { self?.cancel(Issue("Время ожидания ответа истекло.")) }
         }
         do {
+            var input: [Object] = [["type": "text", "text": prompt.text]]
+            for image in prompt.images {
+                input.append(["type": "image", "url": "data:image/jpeg;base64," + image.base64EncodedString()])
+            }
+            try Task.checkCancellation()
             let response = try await call(
                 "turn/start",
                 [
-                    "threadId": id, "input": [["type": "text", "text": prompt.text]], "effort": "low",
+                    "threadId": id, "input": input, "effort": "low",
                     "serviceTier": fast ? (selected.fastTier ?? "default") : "default",
                 ])
-            if activeThread == id, let turn = response["turn"] as? Object { activeTurn = turn["id"] as? String }
+            if let turn = response["turn"] as? Object, let turnID = turn["id"] as? String {
+                if activeThread == id { activeTurn = turnID }
+                else if Task.isCancelled {
+                    // A pause can arrive between turn/start and its acknowledgement.
+                    fire("turn/interrupt", ["threadId": id, "turnId": turnID])
+                }
+            }
             var last = ""
             for try await part in parts.stream {
                 try Task.checkCancellation()

@@ -1,0 +1,191 @@
+import Foundation
+
+enum QuestionOrigin: String, Codable {
+    case remote, reading, screen, rewind
+
+    var title: String {
+        switch self {
+        case .remote: ""
+        case .reading: "Мой вопрос"
+        case .screen: "С экрана"
+        case .rewind: "Из паузы"
+        }
+    }
+}
+
+/// Only the local channel may arm a cue. Ignore punctuation inserted by the
+/// recognizer and tolerate a pause both inside the cue and after it.
+struct ReadingCue {
+    private var prefixAt: Date?
+    private(set) var deadline: Date?
+    mutating func extend() { deadline = Date().addingTimeInterval(10) }
+    private static let lead = try! NSRegularExpression(
+        pattern: #"(?i)^[\s\p{P}]*+(?:ну[\s\p{P}]+)?(?:так[\s\p{P}]+(?:вот[\s\p{P}]+)?(?:вопрос|следующий[\s\p{P}]+вопрос)|следующий[\s\p{P}]+вопрос)(?!\p{L})[\s\p{P}]*"#)
+    static func remainder(_ text: String) -> String? {
+        guard let match = lead.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let range = Range(match.range, in: text) else { return nil }
+        return String(text[range.upperBound...]).clean
+    }
+
+    mutating func receive(_ line: Utterance, list: Bool) -> String? {
+        guard line.speaker == .me else { return nil }
+        let words = QuestionGate.words(line.text)
+        if words == ["так"] || words == ["ну", "так"] {
+            prefixAt = line.at
+            return nil
+        }
+        let separate = prefixAt.map { (0...2.5).contains(line.at.timeIntervalSince($0)) } == true
+        prefixAt = nil
+        let text = separate && words.first == "вопрос" ? "Так " + line.text : line.text
+        if let rest = Self.remainder(text) {
+            deadline = nil
+            if !rest.isEmpty { return rest }
+            if list && words.contains("следующий") { return "Следующий вопрос" }
+            deadline = line.at.addingTimeInterval(10)
+            return nil
+        }
+        if let until = deadline {
+            deadline = nil
+            if until >= line.at { return line.text }
+        }
+        if list && ScreenPage.isListCommand(line.text) { return line.text }
+        return nil
+    }
+}
+
+struct CallInput {
+    var line: Utterance
+    var origin: QuestionOrigin = .remote
+    var screen: ScreenEvidence?
+    var explicit: Bool { origin != .remote || line.text.contains("?") || screen?.selection != nil }
+    // Keep the user's fast model for text and simple charts. Use Astra for
+    // comparing visuals or reading mathematical notation when available.
+    func model(preferred: String, choices: [ModelChoice]) -> String {
+        guard let screen, !screen.images.isEmpty else { return preferred }
+        let math = screen.text.contains(where: { "=∫√÷×^≤≥±→".contains($0) })
+        let detailed = ["сравни", "чертеж", "формул", "уравнен", "обосну", "докаж", "вычисли", "почему"]
+            .contains(where: line.text.normalized.contains)
+        if (screen.images.count > 1 || math || detailed) && choices.contains(where: { $0.id == "gpt-6.3-astra" }) {
+            return "gpt-6.3-astra"
+        }
+        return preferred
+    }
+    var searchText: String {
+        if let selection = screen?.selection { return selection }
+        if let screen, origin == .screen || screen.isReferenced { return String(screen.text.prefix(1400)) }
+        return line.text
+    }
+}
+
+struct ScreenEvidence {
+    var text: String
+    var selection: String?
+    var previous: String?
+    var images: [Data] = []
+    var isReferenced = false
+}
+
+struct ScreenPage {
+    var text: String
+    var image: Data?
+    var captured = Date()
+
+    // Drop only whole lines of common conferencing chrome. Times, signs and
+    // decimal points *inside* the actual exercise must remain significant.
+    private static let chrome = try! NSRegularExpression(
+        pattern: #"(?i)^(?:(?:запись|rec|встреча|длительность|время звонка)?\s*[•⏺●]?\s*\d{1,2}:\d\d(?::\d\d)?(?:\s*[ap]m)?|(?:участники|participants|чат|chat)\s*[(]?\d*[)]?|включить звук|выключить звук|демонстрация экрана|показывает экран|остановить показ|поднять руку|покинуть встречу|завершить вызов|вы говорите с выключенным микрофоном)$"#)
+
+    static func content(_ text: String) -> String {
+        text.components(separatedBy: .newlines).map(\.clean).filter { row in
+            !row.isEmpty && chrome.firstMatch(in: row, range: NSRange(row.startIndex..., in: row)) == nil
+        }.joined(separator: "\n")
+    }
+
+    static func key(_ text: String) -> String {
+        let value = content(text).normalized.replacingOccurrences(of: #"(?<=\d)[.,](?=\d)"#,
+                                                                  with: "·", options: .regularExpression)
+        return value.filter { $0.isLetter || $0.isNumber || "+−-=/<>≈≤≥×÷%^∫√·".contains($0) }
+    }
+    var key: String { Self.key(text) }
+    var lines: [String] {
+        Self.content(text).replacingOccurrences(of: #"(?m)^(\d{1,2}[).])\n"#, with: "$1 ",
+                                              options: .regularExpression).components(separatedBy: .newlines)
+    }
+
+    private static let enumeration = try! NSRegularExpression(
+        pattern: #"(?i)^\s*(?:(?:вопрос|задание|пункт)\s*№?\s*)?(\d{1,2})\s*[.):]\s*(?!\d)(.+)$"#)
+    private static let command = try! NSRegularExpression(
+        pattern: #"(?i)^(?:(?:так|ну|и|а|теперь|давайте|тогда|пожалуйста|возьмем|по|вопрос|номер|пункт)\s+)*(?:\d{1,2}|один|два|три|четыре|пять|шесть|семь|восемь|девять|десять|перв\w*|втор\w*|трет\w*|четверт\w*|пят\w*|шест\w*|седьм\w*|восьм\w*|девят\w*|десят\w*|следующ\w*|предыдущ\w*|последн\w*|по порядку)(?:\s+(?:вопрос|пункт|задание|пожалуйста|на экране|со слайда))*$"#)
+    static func isListCommand(_ phrase: String) -> Bool {
+        let cleaned = QuestionGate.words(phrase).joined(separator: " ")
+        return command.firstMatch(in: cleaned, range: NSRange(cleaned.startIndex..., in: cleaned)) != nil
+    }
+
+    struct Item: Equatable { let number: Int; var text: String }
+    var list: [Item] {
+        var items: [Item] = []
+        for line in lines {
+            if let match = Self.enumeration.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+               let num = Range(match.range(at: 1), in: line), let title = Range(match.range(at: 2), in: line),
+               let id = Int(line[num]) {
+                items.append(Item(number: id, text: String(line[title])))
+            } else if items.isEmpty {
+                // A question followed by numbered answer options is one task.
+                if line.contains("?") || line.normalized.hasPrefix("выберите") { return [] }
+            } else if !line.hasSuffix("?") || items.last?.text.hasSuffix("?") == false {
+                items[items.count - 1].text += " " + line
+            }
+        }
+        if items.count > 1 { return items }
+        let questions = lines.filter { $0.contains("?") && $0.count > 5 }
+        if questions.count > 1 {
+            return questions.enumerated().map { Item(number: $0.offset + 1, text: $0.element) }
+        }
+        return []
+    }
+
+    private static let task = try! NSRegularExpression(
+        pattern: #"(?i)^(?:(?:вопрос|задание|задача|упражнение|тест)\b|(?:\d+[.):]\s*)?(?:определ\w+|найд\w+|найти|объясн\w+|вычисл\w+|рассчита\w+|реши\w*|постро\w+|сопостав\w+|выбер\w+|обосну\w+|докаж\w+|заполн\w+|укаж\w+|раскро\w+|дайте|сравни\w*|перечисл\w+|назови\w*|опиш\w+|сформулиру\w+|поясн\w+|проанализиру\w+|приведи\w*|каков\w*|что такое|в чем|почему|како\w+|сколько)\b)"#)
+    var question: String? {
+        guard text.count >= 4, list.isEmpty else { return nil }
+        let rows = lines.filter { $0.count >= 4 && $0.contains(where: { $0.isLetter || $0.isNumber }) }
+        let named = rows.first { $0.normalized.range(of: #"^(?:вопрос|задание|задача)\b"#, options: .regularExpression) != nil }
+        let ask = rows.first { $0.contains("?") }
+        let request = rows.first {
+            let line = $0.normalized
+            return Self.task.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil
+        }
+        guard let target = ask ?? request else {
+            if let exercise = rows.first(where: { $0.hasSuffix("=") && $0.contains(where: \.isNumber) }) {
+                return exercise
+            }
+            return nil
+        }
+        if let named, target == named, QuestionGate.words(named).count <= 2 {
+            guard let other = rows.first(where: { $0 != named }) else { return nil }
+            return String(other.prefix(300))
+        }
+        return String(target.prefix(300))
+    }
+
+    static func visual(_ t: String) -> Bool {
+        let lower = t.normalized
+        return ["график", "диаграм", "рисунк", "рисунок", "схем", "таблиц", "формул", "уравнен", "изображен",
+                "показан", "изображ", "иллюстр", "картин", "фигур", "чертеж", "фотограф", "нарисов", "видите",
+                "докажите", "вычисли", "тенденц", "геометр", "кривой", "столбц", "логотип", "маршрут", "динамик"]
+            .contains(where: lower.contains) || lower.contains(where: { "=∫√÷×^≤≥±→".contains($0) })
+    }
+
+    // Ignore a playback of an already visible question, but not a changed
+    // quantity or negation, and never collapse two later spoken repetitions.
+    static func sameQuestion(_ a: String, _ b: String) -> Bool {
+        let filler: Set<String> = ["так", "вопрос", "итак", "скажите", "пожалуйста", "теперь", "а", "ну"]
+        let x = QuestionGate.words(a).filter { !filler.contains($0) }
+        let y = QuestionGate.words(b).filter { !filler.contains($0) }
+        guard !x.isEmpty, !y.isEmpty else { return false }
+        if x == y { return true }
+        let important: (String) -> Bool = { $0 == "не" || $0 == "без" || $0.contains(where: \.isNumber) }
+        guard min(x.count, y.count) >= 5, x.filter(important) == y.filter(important) else { return false }
+        return Double(Set(x).intersection(y).count) / Double(max(Set(x).count, Set(y).count)) >= 0.88
+    }
+}

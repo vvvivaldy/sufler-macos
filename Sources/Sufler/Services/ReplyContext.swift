@@ -43,4 +43,27 @@ struct ReplyContext {
         if repeated { fields["Повтор"] = "Да" }
         return fields
     }
+
+    /// Sometimes the model correctly reformats an earlier answer but omits
+    /// the + marker. Reuse the root question only when the new reply repeats
+    /// several distinctive terms. Shared numbers and generic boilerplate
+    /// alone are weak evidence. Never revive an old topic for a new slide.
+    func topicForAnswer(_ body: String, input: CallInput, marked: Bool) -> String? {
+        guard let previous, input.origin != .screen, input.screen?.selection == nil else { return nil }
+        if repeated || marked { return topic }
+        func terms(_ text: String) -> Set<String> {
+            Set(MaterialIndex.tokens(text).filter { word in
+                word.count >= 4 && word.allSatisfy(\.isLetter) &&
+                    !["можн", "нужн", "следу", "важн", "например", "такж", "этот", "если", "тольк"].contains(word)
+            })
+        }
+        let earlier = terms(previous.body)
+        let proposed = terms(body)
+        let shared = earlier.intersection(proposed)
+        guard shared.count >= 3, shared.count * 2 >= min(earlier.count, proposed.count) else { return nil }
+        // A fully specified new question can reuse background vocabulary.
+        // Give that question its own root if it introduces several new terms.
+        let novel = terms(input.line.text).subtracting(earlier).subtracting(terms(previous.question))
+        return novel.count <= 3 ? topic : nil
+    }
 }

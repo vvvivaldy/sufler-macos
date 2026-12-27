@@ -5,6 +5,7 @@ enum SpeechEvent {
     case level(Speaker, Double)
     case partial(Speaker, String)
     case phrase(Utterance)
+    case recovered([Utterance])
     case issue(String)
 }
 
@@ -107,7 +108,7 @@ private final class StreamDecoder {
         audio.removeAll(keepingCapacity: true)
         // The ASR can wait three seconds for a low-confidence turn. Finalize
         // earlier only when both the VAD and the energy agree on a pause.
-        if speaker == .other, pauseDetected, trailingSilence >= 10400,
+        if pauseDetected, trailingSilence >= 10400,
             !partial.isEmpty, QuestionGate.detect(partial) || trailingSilence >= 14400
         {
             finishAndRenew()
@@ -172,10 +173,17 @@ final class SpeechEngine {
     private var stopped = false
     private var renderConverter = MonoResampler()
     private var micConverter = MonoResampler()
-    private let echo: EchoCanceller?
+    private var echo: EchoCanceller?
+    private let microphone: Bool
+    private let vocabulary: String
+    private var playbackMemory: PlaybackMemory?
+    private var acceptAudioAfter: TimeInterval?
+    private var sink: (SpeechEvent) -> Void
     private var watchdog: DispatchSourceTimer?
     init(resources: URL, microphone: Bool, vocabulary: String = "", emit: @escaping (SpeechEvent) -> Void) throws {
-        echo = microphone ? try EchoCanceller() : nil
+        self.microphone = microphone
+        self.vocabulary = vocabulary
+        self.sink = emit
         let vad = resources.appendingPathComponent("vad.onnx").path
         let asr = resources.appendingPathComponent("ru.tzf").path
         var error = [CChar](repeating: 0, count: 512)
@@ -183,14 +191,12 @@ final class SpeechEngine {
             throw Issue("Не удалось открыть встроенную модель речи. " + String(cString: error))
         }
         self.model = model
-        let speakers: [Speaker] = microphone ? [.other, .me] : [.other]
-        for speaker in speakers {
-            streams[speaker] = try StreamDecoder(model: model, speaker: speaker, vocabulary: vocabulary, emit: emit)
-        }
+        try openDecoders()
         let timer = DispatchSource.makeTimerSource(queue: worker)
         timer.schedule(deadline: .now() + 1, repeating: 0.25)
         timer.setEventHandler { [weak self] in
             guard let self, !self.stopped else { return }
+            self.playbackMemory?.expire(at: ProcessInfo.processInfo.systemUptime)
             for channel in self.streams.values { channel.flushIfInputStopped() }
         }
         timer.resume()
@@ -201,9 +207,82 @@ final class SpeechEngine {
         streams.removeAll()
         tinyasr_free(model)
     }
+    private func openDecoders() throws {
+        guard let model else { throw Issue("Модель речи недоступна.") }
+        echo = microphone ? try EchoCanceller() : nil
+        for speaker in microphone ? [Speaker.other, .me] : [.other] {
+            streams[speaker] = try StreamDecoder(model: model, speaker: speaker, vocabulary: vocabulary) {
+                [weak self] event in self?.deliver(event)
+            }
+        }
+    }
+
+    // The control commands share the audio queue. A new pair of decoders prevents
+    // a partial phrase or echo tail from leaking across a pause boundary.
+    func pause() {
+        let boundary = ProcessInfo.processInfo.systemUptime
+        worker.async { [weak self] in
+            guard let self, !self.stopped, self.playbackMemory == nil else { return }
+            self.streams.removeAll()
+            self.echo = nil
+            self.renderConverter = MonoResampler()
+            self.micConverter = MonoResampler()
+            self.playbackMemory = PlaybackMemory()
+            self.acceptAudioAfter = boundary
+        }
+    }
+
+    private var restoring: [Utterance]?
+    private func deliver(_ event: SpeechEvent) {
+        if restoring != nil {
+            if case .phrase(let line) = event { restoring?.append(line) }
+        } else { sink(event) }
+    }
+
+    func resume(rewind: Bool, emit: @escaping (SpeechEvent) -> Void) {
+        let boundary = ProcessInfo.processInfo.systemUptime
+        worker.async { [weak self] in
+            guard let self, !self.stopped, self.playbackMemory != nil else { return }
+            self.sink = emit
+            self.acceptAudioAfter = boundary
+            self.renderConverter = MonoResampler()
+            do { try self.openDecoders() } catch {
+                self.streams.removeAll()
+                self.playbackMemory = nil
+                emit(.issue("Не удалось возобновить распознавание. Перезапустите сеанс."))
+                return
+            }
+            let recent = rewind ? self.playbackMemory?.take(at: boundary) : nil
+            self.playbackMemory = nil
+            guard let recent, !recent.isEmpty else { return }
+            // Feed into the live decoder without ending the utterance. This
+            // also works when the user resumes in the middle of a question.
+            self.restoring = []
+            for start in stride(from: 0, to: recent.count, by: 3200) {
+                self.streams[.other]?.push(Array(recent[start..<min(start + 3200, recent.count)]))
+            }
+            let lines = self.restoring ?? []
+            self.restoring = nil
+            if !lines.isEmpty { emit(.recovered(lines)) }
+        }
+    }
+
+    func report(_ message: String) {
+        worker.async { [weak self] in self?.sink(.issue(message)) }
+    }
+
     func feed(_ samples: [Float], hz: Double, from speaker: Speaker, at time: Double? = nil) {
+        let received = ProcessInfo.processInfo.systemUptime
         worker.async { [weak self] in
             guard let self, !self.stopped else { return }
+            if let time, let boundary = self.acceptAudioAfter, time < boundary { return }
+            if self.playbackMemory != nil {
+                if speaker == .other {
+                    let mono = self.renderConverter.process(samples, at: hz)
+                    self.playbackMemory?.append(mono, at: received)
+                }
+                return
+            }
             switch speaker {
             case .other:
                 let playback = self.renderConverter.process(samples, at: hz)
@@ -220,6 +299,7 @@ final class SpeechEngine {
         worker.sync {
             guard !stopped else { return }
             stopped = true
+            playbackMemory = nil
             watchdog?.cancel()
             if let echo { streams[.me]?.push(echo.flush()) }
             for s in streams.values { s.end() }
