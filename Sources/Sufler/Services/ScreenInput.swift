@@ -15,6 +15,7 @@ final class ScreenInput: NSObject, ObservableObject, SCContentSharingPickerObser
     var onPage: ((ScreenPage) -> Void)?
     var onSelecting: ((Bool) -> Void)?
     var onClear: (() -> Void)?
+    var onLive: (() -> Void)?
     var onIssue: ((String) -> Void)?
     private var stream: SCStream?
     private var sink: WindowFrames?
@@ -179,6 +180,7 @@ final class ScreenInput: NSObject, ObservableObject, SCContentSharingPickerObser
                 self.timeout?.cancel()
             }
         } else if connected && watching {
+            onLive?()
             sink.set(mode: .live, area: area) { [weak self] event in
                 guard let self, self.epoch == token else { return }
                 if case .page(let result) = event {

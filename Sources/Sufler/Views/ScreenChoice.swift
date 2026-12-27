@@ -73,7 +73,7 @@ struct ScreenEditor: View {
                 } else { ProgressView("Получаю изображение…").colorScheme(.dark) }
             }
             .frame(width: 640, height: 330).clipShape(RoundedRectangle(cornerRadius: 12))
-            Note(text: "В ChatGPT передаётся текст выбранной области. Для схем и формул может передаваться и её изображение. Видео на диск не записывается.", icon: "lock")
+            Note(text: "В ChatGPT передаётся текст выделения. Для мелких слов возможна отправка увеличенного фрагмента, для схем и формул — всей выбранной области. Видео не сохраняется.", icon: "lock")
             HStack {
                 Spacer()
                 Button("Отмена") {

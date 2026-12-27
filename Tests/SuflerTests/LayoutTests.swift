@@ -163,4 +163,83 @@ final class LayoutTests: XCTestCase {
         for _ in 0..<100 where store.active { try await Task.sleep(nanoseconds: 20_000_000) }
         window.close()
     }
+
+    @MainActor func testIndependentScreenPanel() async throws {
+        guard ProcessInfo.processInfo.environment["SUFLER_SNAPSHOTS"] == "1" else {
+            throw XCTSkip("Opt-in two-panel AppKit test")
+        }
+        _ = NSApplication.shared
+        let dir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        let speech = OverlayController()
+        let screen = OverlayController(forScreen: true)
+        defer { screen.hide(); speech.hide() }
+        var audioStyle = OverlaySettings()
+        audioStyle.instant = true
+        var style = OverlaySettings.forScreen(opposite: audioStyle)
+        let cards = [
+            Hint.screenExample,
+            Hint(question: "Что такое рентабельность продаж?", body: "Это доля прибыли в выручке от продаж, выраженная в процентах.",
+                 sources: ["Общие знания"], origin: .screen, screenNumber: 2),
+            Hint(question: "Приведите пример расчёта.", body: "При выручке 100 тысяч и прибыли 20 тысяч рентабельность продаж составляет 20 процентов.",
+                 sources: ["Общие знания"], origin: .screen, screenNumber: 3)
+        ]
+        let ids = cards.map(\.id)
+        var selection = ScreenAnswers.Selection(ids: ids, focus: ids[0])
+        speech.show(settings: audioStyle, hints: [.example], progress: false, preview: false, fallback: nil)
+        func show(_ rows: [Hint], working: Bool = false) {
+            screen.show(settings: style, hints: rows, progress: working, preview: false, fallback: nil, selection: selection)
+        }
+        show(cards)
+        let other = try XCTUnwrap(speech.panel)
+        let panel = try XCTUnwrap(screen.panel)
+        XCTAssertNotEqual(panel.frame.origin, other.frame.origin)
+        let original = other.frame
+        let content = try XCTUnwrap(panel.contentView)
+        let scroll = try XCTUnwrap(content.subviews.compactMap { $0 as? NSScrollView }.first)
+        try await Task.sleep(nanoseconds: 160_000_000)
+        func capture(_ name: String) throws {
+            content.layoutSubtreeIfNeeded()
+            let rep = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+            content.cacheDisplay(in: content.bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(".build/\(name).png"))
+        }
+        try capture("screen-answers")
+        XCTAssertEqual(scroll.contentView.bounds.minY, 0, accuracy: 1)
+        var changed = cards
+        changed[2].body += "\n• Прибыль делят на выручку и умножают на сто."
+        show(changed, working: true)
+        XCTAssertEqual(scroll.contentView.bounds.minY, 0, accuracy: 1)
+        selection = ScreenAnswers.Selection(ids: ids, focus: ids[1])
+        show(changed)
+        let middle = scroll.contentView.bounds.minY
+        XCTAssertGreaterThan(middle, 30)
+        selection = ScreenAnswers.Selection(ids: ids, focus: ids[2])
+        show(changed)
+        XCTAssertGreaterThan(scroll.contentView.bounds.minY, middle)
+        style.width = 400
+        style.height = 230
+        show(changed)
+        try await Task.sleep(nanoseconds: 140_000_000)
+        try capture("screen-small")
+        XCTAssertEqual(other.frame, original)
+        XCTAssertFalse(panel.isKeyWindow)
+        var actions: [Bool] = []
+        screen.onPause = { actions.append($0) }
+        var steps: [Int] = []
+        screen.onMove = { steps.append($0) }
+        for x in [171, panel.frame.width - 96] {
+            let location = CGPoint(x: x, y: panel.frame.height - 22)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil,
+                    eventNumber: 1, clickCount: 1, pressure: 1))
+                panel.sendEvent(event)
+            }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTAssertEqual(steps, [-1])
+        XCTAssertEqual(actions, [false])
+        screen.hide()
+        XCTAssertTrue(other.isVisible)
+    }
 }

@@ -252,8 +252,11 @@ private struct LiveView: View {
                     }
                     LazyVStack(spacing: 12) {
                         ForEach(hints.reversed()) { hint in
-                            PromptCard(settings: store.prefs.overlay, hint: hint,
-                                       progress: store.generating && hint.id == store.current?.id, compact: true)
+                            let fromScreen = hint.origin == .screen
+                            let writing = fromScreen ? store.screen.drafts.contains { $0.id == hint.id }
+                                : store.generating && hint.id == store.current?.id
+                            PromptCard(settings: fromScreen ? store.prefs.screenOverlay : store.prefs.overlay,
+                                       hint: hint, progress: writing, compact: true)
                                 .textSelection(.enabled)
                         }
                     }

@@ -1,6 +1,7 @@
 import CoreMedia
 import CoreVideo
 import CoreGraphics
+import CoreImage
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -52,6 +53,20 @@ enum SlideReader {
         return ["ru-RU", "en-US"].filter { available.contains($0) }
     }()
 
+    // A small crop can contain 6–9 px letterforms. Scale only the
+    // OCR input; neither the retained JPEG nor the selection grows.
+    private static let renderer = CIContext(options: [.cacheIntermediates: false])
+
+    private static func readable(_ image: CGImage) -> CGImage {
+        let side = max(image.width, image.height)
+        guard side < 900 else { return image }
+        let narrow = min(image.width, image.height) * 2 < side
+        let scale = min(narrow ? 3 : 2, 924 / CGFloat(side))
+        let enlarged = CIImage(cgImage: image).applyingFilter("CILanczosScaleTransform",
+            parameters: [kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1])
+        return renderer.createCGImage(enlarged, from: enlarged.extent) ?? image
+    }
+
     static func warmUp() {
         let context = CGContext(data: nil, width: 480, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
@@ -67,13 +82,88 @@ enum SlideReader {
         request.recognitionLanguages = recognitionLanguages
         request.usesLanguageCorrection = true
         request.minimumTextHeight = 0.008
-        try VNImageRequestHandler(cgImage: frame, options: [:]).perform([request])
-        let rows = (request.results ?? []).compactMap { observation -> String? in
-            guard let candidate = observation.topCandidates(1).first, candidate.confidence >= 0.25 else { return nil }
-            return candidate.string.compactSpaces
+        let source = readable(frame)
+        try VNImageRequestHandler(cgImage: source, options: [:]).perform([request])
+        // A single row can be split into several observations by a
+        // change in typeface or language. Join adjacent pieces, not columns.
+        var rows: [(String, CGRect)] = []
+        var uncertain: [(String, CGRect)] = []
+        for observation in request.results ?? [] {
+            guard let candidate = observation.topCandidates(1).first, candidate.confidence >= 0.25 else { continue }
+            let line = candidate.string.compactSpaces
+            let box = VNImageRectForNormalizedRect(observation.boundingBox, frame.width, frame.height)
+            if line.count >= 6, box.height < 25, line.contains(where: \.isLetter),
+               candidate.confidence <= 0.55 || box.width / CGFloat(line.count) < 5.2 {
+                let part = ScreenPage.content(line)
+                if !part.isEmpty { uncertain.append((part, box)) }
+            }
+            // Vision may enumerate the left half, a wrapped line below
+            // it, and only then the right half of the first line.
+            if let i = rows.lastIndex(where: { _, last in
+                let gap = max(last.minX, box.minX) - min(last.maxX, box.maxX)
+                return abs(last.midY - box.midY) < min(last.height, box.height) * 0.48
+                    && gap > -min(last.width, box.width) * 0.4 && gap < max(last.height, box.height) * 1.4
+            }) {
+                let (prior, last) = rows[i]
+                rows[i] = (last.minX < box.minX ? prior + " " + line : line + " " + prior, last.union(box))
+            } else {
+                rows.append((line, box))
+            }
         }
-        let text = ScreenPage.content(String(rows.joined(separator: "\n").prefix(3600)))
-        return ScreenPage(text: text, image: jpeg(frame))
+        let content = document(rows, height: CGFloat(frame.height))
+        let text = String(ScreenPage.content(content.joined(separator: "\n")).prefix(4800))
+        var page = ScreenPage(text: text, image: jpeg(frame))
+        if !uncertain.isEmpty {
+            let questions = page.tasks.map(\.text).joined(separator: "\n")
+            // Give the model a close-up only for a tiny, uncertain
+            // question. Never enlarge or include unrelated controls.
+            let regions = uncertain.filter { questions.contains($0.0) }.map { _, box in
+                rows.first { $0.1.contains(box) }?.1 ?? box
+            }
+            if var area = regions.first {
+                for box in regions.dropFirst() {
+                    let combined = area.union(box)
+                    if combined.height <= max(120, 0.25 * CGFloat(frame.height)) { area = combined }
+                }
+                let region = CGRect(x: area.minX, y: CGFloat(frame.height) - area.maxY,
+                                    width: area.width, height: area.height)
+                    .insetBy(dx: -6, dy: -4).integral
+                    .intersection(CGRect(x: 0, y: 0, width: frame.width, height: frame.height))
+                if let crop = frame.cropping(to: region) {
+                    let scale = min(4, 1250 / CGFloat(crop.width))
+                    let source = CIImage(cgImage: crop).applyingFilter("CILanczosScaleTransform",
+                        parameters: [kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1])
+                    if let image = renderer.createCGImage(source, from: source.extent) { page.textDetail = jpeg(image) }
+                }
+            }
+        }
+        return page
+    }
+
+    /// The ribbon is a dense strip of controls separated from the page
+    /// by a gap. Its font samples often turn into different words on
+    /// consecutive video frames. Do not mix them into the task or its key.
+    private static func document(_ rows: [(String, CGRect)], height: CGFloat) -> [String] {
+        let controls = ["вставка", "вставить", "разметка", "рассылки", "документ", "рецензирование",
+                        "главная", "формат по", "заголовок", "макет", "конструктор"]
+        let top = rows.filter { $0.1.midY > height * 0.65 && $0.0.count < 50 }
+        let menu = top.filter { row in
+            let value = row.0.normalized
+            return controls.contains { value.hasPrefix($0) || value.contains(" " + $0 + " ") }
+        }
+        guard top.count >= 5, menu.count >= 2, let last = menu.map(\.1.minY).min() else {
+            return rows.map(\.0)
+        }
+        let bands = rows.map(\.1).sorted { $0.maxY > $1.maxY }
+        var edge = last
+        for box in bands where box.minY < last {
+            if edge - box.maxY > max(9, box.height * 1.6) {
+                return rows.filter { $0.1.midY < edge }.map(\.0)
+            }
+            edge = min(edge, box.minY)
+            if edge < height * 0.64 { break }
+        }
+        return rows.map(\.0)
     }
 
     static func jpeg(_ frame: CGImage) -> Data? {
@@ -90,9 +180,11 @@ enum SlideReader {
 /// A cheap low-resolution comparison before invoking Vision. Keep text-level
 /// de-duplication separate: a participant's moving video isn't a new question.
 struct FrameSignature {
-    private var bytes: [UInt8]
+    private let bytes: [UInt8]
+    private let width: Int
     init(_ frame: CGImage) {
-        let w = 384, h = 216
+        let w = frame.width >= 1440 ? 864 : 512, h = frame.width >= 1440 ? 486 : 288
+        width = w
         var pixels = [UInt8](repeating: 0, count: w * h)
         pixels.withUnsafeMutableBytes { raw in
             let context = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8,
@@ -104,13 +196,30 @@ struct FrameSignature {
     }
 
     func differs(from old: Self?) -> Bool {
-        guard let old else { return true }
-        var changes = 0
-        for i in bytes.indices where abs(Int(bytes[i]) - Int(old.bytes[i])) > 22 {
-            changes += 1
-            if changes >= 3 { return true }
+        guard let old, old.width == width else { return true }
+        // Ignore small compression changes, plus a single thin vertical
+        // blinking caret. A replacement digit or sign need not change
+        // more than a handful of pixels. Keep spatial evidence for those.
+        var left = width, right = 0, top = Int.max, bottom = 0
+        var changed = 0, strong = 0
+        for i in bytes.indices {
+            let delta = abs(Int(bytes[i]) - Int(old.bytes[i]))
+            if delta < 32 { continue }
+            changed += 1
+            if delta < 50 { continue }
+            strong += 1
+            let x = i % width, y = i / width
+            left = min(left, x)
+            right = max(right, x)
+            top = min(top, y)
+            bottom = max(bottom, y)
+            if strong >= 3 && right - left > 2 { return true }
         }
-        return false
+        if strong >= 5 && bottom - top >= 4 && right - left <= 2 &&
+            strong * 2 >= (bottom - top + 1) * (right - left + 1) {
+            return false
+        }
+        return strong >= 3 || changed >= 12
     }
 }
 
@@ -124,7 +233,8 @@ final class SlideScanner {
     private var newest: CGImage?
     private var scheduled: DispatchWorkItem?
     private var generation = UUID()
-    private var firstChange: TimeInterval?
+    private var candidate: String?
+    private var held: DispatchWorkItem?
     private var lastChange: TimeInterval = 0
     private var lastStart: TimeInterval = 0
     private var busy = false
@@ -145,7 +255,9 @@ final class SlideScanner {
         scheduled = nil
         newest = nil
         previous = nil
-        firstChange = nil
+        held?.cancel()
+        held = nil
+        candidate = nil
         lastStart = 0
     }
 
@@ -155,43 +267,60 @@ final class SlideScanner {
         previous = signature
         newest = image
         lastChange = ProcessInfo.processInfo.systemUptime
-        if firstChange == nil { firstChange = lastChange }
+        held?.cancel()
+        held = nil
         schedule()
     }
 
     private func schedule() {
-        guard !busy, let since = firstChange else { return }
-        scheduled?.cancel()
+        guard !busy, newest != nil, scheduled == nil else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        // On the first change after a still slide, overlap local OCR with
-        // the settling interval. Never send an intermediate frame to the
-        // model. A burst of changes falls back to the normal bounded rate.
-        let overlap = since == lastChange && now >= lastStart + 0.65
-        let settled = min(since + 1.0, lastChange + 0.24)
-        let target = overlap ? since + 0.06 : max(lastStart + 0.65, settled)
         let token = generation
+        // Overlap OCR and settling. Do not reset a start timer on every
+        // frame: a moving participant tile must not starve a static slide.
+        let target = max(now + 0.025, lastStart + 0.42)
         let block = DispatchWorkItem { [weak self] in
-            guard let self, token == self.generation, let image = self.newest, !self.busy else { return }
+            guard let self, token == self.generation, let image = self.newest else { return }
+            self.scheduled = nil
             self.busy = true
-            if !overlap { self.firstChange = nil }
             self.newest = nil
-            let started = ProcessInfo.processInfo.systemUptime
+            self.lastStart = ProcessInfo.processInfo.systemUptime
+            let settled = self.lastChange + 0.21
             self.worker.async { [weak self] in
                 let result = autoreleasepool { Result { try SlideReader.read(image) } }
                 let remaining = max(0, settled - ProcessInfo.processInfo.systemUptime)
                 self?.queue.asyncAfter(deadline: .now() + remaining) { [weak self] in
                     guard let self else { return }
                     self.busy = false
-                    if token == self.generation, !overlap || self.newest == nil {
-                        if overlap { self.firstChange = nil }
-                        self.lastStart = started
-                        self.deliver?(result)
-                    }
+                    if token == self.generation { self.consider(result, token: token) }
                     self.schedule()
                 }
             }
         }
         scheduled = block
         queue.asyncAfter(deadline: .now() + max(0, target - now), execute: block)
+    }
+
+    private func consider(_ result: Result<ScreenPage, Error>, token: UUID) {
+        guard case .success(let page) = result else { deliver?(result); return }
+        let tasks = page.tasks
+        let key = tasks.isEmpty ? page.key : tasks.map(\.key).joined(separator: "\n")
+        let same = candidate == key
+        candidate = key
+        // For moving video, compare OCR across frames. No forced timeout
+        // that would send a half-written question while typing continues.
+        if newest != nil && !same { return }
+        let unfinished = tasks.last?.text.last.map { !"?!.=»".contains($0) } ?? false
+        if unfinished && !same {
+            let item = DispatchWorkItem { [weak self] in
+                guard let self, token == self.generation, self.candidate == key else { return }
+                self.held = nil
+                self.deliver?(result)
+            }
+            held = item
+            queue.asyncAfter(deadline: .now() + 0.52, execute: item)
+        } else {
+            deliver?(result)
+        }
     }
 }

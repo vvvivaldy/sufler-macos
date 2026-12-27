@@ -7,9 +7,10 @@ struct ScreenMemory {
     private var changedAt = Date.distantPast
     private var lastNumber: Int?
     private var listKey: String?
-    private var submitted: String?
+    private var submitted: Set<String> = []
+    private(set) var visible: [ScreenTask] = []
     private var lastSpeech: (text: String, date: Date)?
-    private var lastAutomatic: (text: String, date: Date)?
+    private var lastAutomatic: [(text: String, date: Date)] = []
     var hasList: Bool { current?.list.isEmpty == false }
 
     mutating func expire(at now: Date) {
@@ -21,10 +22,21 @@ struct ScreenMemory {
         current = nil
         previous = nil
         lastSpeech = nil
-        lastAutomatic = nil
+        lastAutomatic = []
     }
 
-    mutating func allowSpokenRetry() { lastAutomatic = nil }
+    mutating func allowSpokenRetry(_ tasks: [ScreenTask]) {
+        lastAutomatic.removeAll { recent in tasks.contains { $0.text == recent.text } }
+    }
+
+    mutating func release(_ tasks: [ScreenTask]) {
+        submitted.subtract(tasks.map(\.key))
+        allowSpokenRetry(tasks)
+    }
+
+    mutating func focus(_ task: ScreenTask) {
+        lastNumber = task.number
+    }
 
     mutating func update(_ page: ScreenPage) -> CallInput? {
         let changed = current?.key != page.key
@@ -40,18 +52,30 @@ struct ScreenMemory {
         }
         current = page
         expire(at: page.captured)
-        guard let question = page.question, submitted != page.key else { return nil }
-        submitted = page.key
-        if let prior = lastSpeech, abs(page.captured.timeIntervalSince(prior.date)) < 12,
-           ScreenPage.sameQuestion(prior.text, question) { return nil }
-        lastAutomatic = (question, page.captured)
-        let line = Utterance(at: page.captured, speaker: .other, text: question)
-        return CallInput(line: line, origin: .screen, screen: evidence(for: question, automatic: true))
+        visible = page.tasks
+        submitted.formIntersection(visible.map(\.key))
+        let pending = visible.filter { task in
+            guard submitted.insert(task.key).inserted else { return false }
+            if let prior = lastSpeech, abs(page.captured.timeIntervalSince(prior.date)) < 12,
+               ScreenPage.sameQuestion(prior.text, task.text) { return false }
+            return true
+        }
+        lastAutomatic.removeAll { prior in
+            !visible.contains(where: { ScreenPage.sameQuestion($0.text, prior.text) }) || page.captured.timeIntervalSince(prior.date) >= 14
+        }
+        guard let first = pending.first else { return nil }
+        if lastNumber == nil { lastNumber = visible.first?.number }
+        lastAutomatic += pending.map { ($0.text, page.captured) }
+        let line = Utterance(at: page.captured, speaker: .other, text: first.text)
+        var screen = evidence(for: pending.map(\.text).joined(separator: "\n"), automatic: true)
+        screen?.tasks = pending
+        return CallInput(line: line, origin: .screen, screen: screen)
     }
 
     mutating func spoken(_ line: Utterance, origin: QuestionOrigin) -> CallInput? {
-        if let prior = lastAutomatic, abs(line.at.timeIntervalSince(prior.date)) < 14,
-           ScreenPage.sameQuestion(prior.text, line.text) { return nil }
+        if lastAutomatic.contains(where: {
+            abs(line.at.timeIntervalSince($0.date)) < 14 && ScreenPage.sameQuestion($0.text, line.text)
+        }) { return nil }
         lastSpeech = (line.text, line.at)
         expire(at: line.at)
         return CallInput(line: line, origin: origin, screen: evidence(for: line.text))
@@ -104,6 +128,8 @@ struct ScreenMemory {
         if visual {
             if comparing, let image = previous?.image, page.image != nil { evidence.images.append(image) }
             if let image = page.image { evidence.images.append(image) }
+        } else if automatic || item != nil {
+            evidence.textDetail = page.textDetail
         }
         return evidence
     }

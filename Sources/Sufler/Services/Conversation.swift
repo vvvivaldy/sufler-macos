@@ -114,7 +114,11 @@ struct Prompt {
     init(question: String, context: [Utterance], passages: [Passage], prefs: Preferences, memory: ReplyContext? = nil,
          origin: QuestionOrigin = .remote, screen: ScreenEvidence? = nil) {
         self.passages = passages
-        images = screen?.images ?? []
+        if let detail = screen?.textDetail, screen?.images.isEmpty == true {
+            images = [detail]
+        } else {
+            images = screen?.images ?? []
+        }
         let dialogue = context.suffix(14).map { "\($0.speaker.title): \($0.text)" }.joined(separator: "\n")
         var data: [String: Any] = [
             "Режим": prefs.sensitivity == .broad ? "Включая возражения даже без прямого обращения" :
@@ -135,15 +139,21 @@ struct Prompt {
         }
         if let screen {
             data["Экран"] = screen.text
+            if screen.textDetail != nil {
+                data["Фрагмент"] = "Увеличенные строки с неуверенным распознаванием. Уточни термины по изображению и теме."
+            }
             data["Выбранный пункт"] = screen.selection
             data["Предыдущий слайд"] = screen.previous
             if images.count == 2 { data["Порядок картинок"] = "Сначала предыдущий слайд, затем текущий." }
         }
         // Keep history and the current request in separate objects. The final
         // line of the transcript always precedes the request, even on rewind.
-        let message: [String: Any] = [
-            "Контекст": data, "Сейчас": ["Повод": reason, "Текст": String(question.suffix(1100))]
-        ]
+        var now: [String: Any] = ["Повод": reason, "Текст": String(question.suffix(1100))]
+        if let tasks = screen?.tasks, tasks.count > 1 {
+            now["Текст"] = nil
+            now["Пункты"] = tasks.enumerated().map { ["id": String($0.offset + 1), "задание": $0.element.text] }
+        }
+        let message: [String: Any] = ["Контекст": data, "Сейчас": now]
         text =
             (try? String(
                 decoding: JSONSerialization.data(

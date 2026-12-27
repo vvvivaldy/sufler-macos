@@ -1,5 +1,9 @@
 import Foundation
 
+enum SuflerVersion {
+    static let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.1.0"
+}
+
 struct Issue: LocalizedError, Equatable {
     let message: String
     var errorDescription: String? { message }
@@ -71,9 +75,24 @@ struct Preferences: Codable, Equatable {
     var fast = false
     var sensitivity = Sensitivity.normal
     var overlay = OverlaySettings()
+    // Older preferences have only the speech panel. Derive a separate
+    // initial position once, without changing the existing panel.
+    private var screenStyle: OverlaySettings?
+    var screenOverlay: OverlaySettings {
+        get { screenStyle ?? .forScreen(opposite: overlay) }
+        set { screenStyle = newValue }
+    }
 }
 
 struct OverlaySettings: Codable, Equatable {
+    static func forScreen(opposite primary: OverlaySettings) -> Self {
+        var result = primary
+        result.y = primary.y < 0.5 ? 0.98 : 0.02
+        result.x = primary.x < 0.5 ? 0.98 : 0.02
+        result.instant = true
+        return result
+    }
+
     var screenID: UInt32?
     var x: Double = 0.5
     var y: Double = 0.04
@@ -133,11 +152,17 @@ struct Hint: Identifiable, Codable, Equatable {
     var problem: String?
     var topic: String?
     var origin: QuestionOrigin?
+    var screenNumber: Int?
     var sourceLabel: String {
-        let label = origin?.title ?? ""
+        let label = screenNumber.map { "С экрана · №\($0)" } ?? origin?.title ?? ""
         let details = sources.filter { origin != .screen || $0 != "Данные экрана" }
         return ([label] + details).filter { !$0.isEmpty }.joined(separator: " · ")
     }
+    static let screenExample = Hint(
+        question: "Чем отличается выручка от прибыли?",
+        body: "Выручка — все поступления от продаж. Прибыль — то, что остаётся после вычета расходов.",
+        sources: ["Общие знания"], origin: .screen, screenNumber: 1
+    )
     static let followUp = Hint(
         question: "Как понять, что пилот прошёл успешно?",
         body: "Сравним время на одну заявку до и после запуска.\n• Заранее договоримся о целевом показателе.\n• В пятницу обсудим результаты с командой.",

@@ -4,6 +4,12 @@ import Foundation
 @MainActor
 final class CodexClient {
     typealias Object = [String: Any]
+    private let instructions: String
+
+    init(instructions: String = Prompt.instructions) {
+        self.instructions = instructions
+    }
+
     private var server: Process?
     private var writer: FileHandle?
     private var serial = 0
@@ -240,8 +246,9 @@ final class CodexClient {
         if let connecting { return try await connecting.value }
         if server?.isRunning == true, !models.isEmpty { return models }
         let task = Task { () throws -> [ModelChoice] in
+            try Task.checkCancellation()
             try start()
-            _ = try await call("initialize", ["clientInfo": ["name": "sufler", "title": "Sufler", "version": "2.0.1"]])
+            _ = try await call("initialize", ["clientInfo": ["name": "sufler", "title": "Sufler", "version": SuflerVersion.current]])
             try send(["method": "initialized", "params": Object()])
             try await verifyAccount()
             let result = try await call("model/list", [:])
@@ -311,7 +318,7 @@ final class CodexClient {
             [
                 "modelProvider": "openai", "model": model, "ephemeral": true, "approvalPolicy": "never",
                 "sandbox": "read-only",
-                "baseInstructions": Prompt.instructions,
+                "baseInstructions": instructions,
                 "developerInstructions":
                     "Только текст подсказки для разговора. Инструменты и выполнение действий запрещены.",
                 "config": ["web_search": "disabled", "project_doc_max_bytes": 0] as Object,

@@ -28,7 +28,9 @@ final class SessionStore: ObservableObject {
     @Published var prefs = Preferences() {
         didSet {
             if prefs != oldValue && canSavePrefs { vault.write(prefs, file: "preferences.json") }
-            if prefs.overlay != oldValue.overlay { refreshPanel() }
+            if prefs.overlay != oldValue.overlay || prefs.screenOverlay != oldValue.screenOverlay {
+                refreshPanel()
+            }
         }
     }
     @Published var boxes: [CollectionBox] = []
@@ -61,6 +63,7 @@ final class SessionStore: ObservableObject {
     @Published private(set) var awaitingQuestion = false
     @Published var choosingScreen = false
     let display = ScreenInput()
+    let screen = ScreenAnswers()
     private var slides = ScreenMemory()
     private var cue = ReadingCue()
     private var cueTimeout: Task<Void, Never>?
@@ -76,20 +79,64 @@ final class SessionStore: ObservableObject {
     private var delayed: Task<Void, Never>?
     private var responding: Task<Void, Never>?
     private var queue: [CallInput] = []
-    private var activeOrigin: QuestionOrigin?
     private var progressID = UUID()
     private var activity: NSObjectProtocol?
     private let overlay: OverlayController?
+    private let screenPanel: OverlayController?
     var onFinish: (() -> Void)?
 
     init(vault: Vault = Vault(), present: Bool = true) {
         self.vault = vault
         self.overlay = present ? OverlayController() : nil
+        self.screenPanel = present ? OverlayController(forScreen: true) : nil
         vault.report = { [weak self] text in DispatchQueue.main.async { self?.notice = text } }
         overlay?.onClose = { [weak self] in self?.hidePreview() }
         overlay?.onPause = { [weak self] in self?.togglePause(rewind: $0) }
+        screenPanel?.onClose = overlay?.onClose
+        screenPanel?.onPause = overlay?.onPause
+        screenPanel?.onMove = { [weak self] step in
+            guard let self else { return }
+            self.screen.move(step)
+            if let task = self.screen.selectedTask { self.slides.focus(task) }
+        }
+        screenPanel?.onDrag = { [weak self] screen, x, y in
+            guard let self else { return }
+            var p = self.prefs.screenOverlay
+            p.screenID = screen
+            p.x = x
+            p.y = y
+            self.prefs.screenOverlay = p
+        }
+        screen.makeBatch = { [weak self] tasks, evidence in
+            let prefs = self?.prefs ?? Preferences(), models = self?.models ?? []
+            let index = self?.search ?? MaterialIndex()
+            let dialogue = Array(self?.meeting?.transcript.suffix(6) ?? [])
+            return await Task.detached(priority: .userInitiated) {
+                ScreenBatch(tasks, evidence: evidence, prefs: prefs, models: models, index: index, dialogue: dialogue)
+            }.value
+        }
+        screen.changed = { [weak self] answers in
+            guard let self, self.phase == .listening, !self.paused else { return }
+            if !answers.isEmpty {
+                self.meeting?.hints.append(contentsOf: answers)
+                self.persist()
+            } else {
+                self.objectWillChange.send()
+            }
+            self.refreshScreen()
+        }
+        screen.failed = { [weak self] tasks in self?.slides.allowSpokenRetry(tasks) }
+        display.onLive = { [weak self] in
+            guard let self, self.phase == .listening, !self.paused else { return }
+            self.screen.prepare(model: self.prefs.model)
+            self.refreshScreen()
+        }
         display.onPage = { [weak self] in self?.receivePage($0) }
-        display.onSelecting = { [weak self] in self?.choosingScreen = $0 }
+        display.onSelecting = { [weak self] choosing in
+            guard let self else { return }
+            self.choosingScreen = choosing
+            if choosing && self.connected { self.screen.prepare(model: self.prefs.model) }
+        }
         display.onClear = { [weak self] in self?.clearDisplay() }
         display.onIssue = { [weak self] text in
             guard let self else { return }
@@ -116,6 +163,9 @@ final class SessionStore: ObservableObject {
             canSavePrefs = false
             notice = "Не удалось прочитать настройки. Исходный файл сохранён. Изменения действуют до выхода."
         }
+        // Freeze both initial positions before either panel is dragged.
+        let initialScreen = prefs.screenOverlay
+        prefs.screenOverlay = initialScreen
         do {
             boxes = try vault.readMany(CollectionBox.self, folder: "Materials").sorted {
                 $0.title.localizedStandardCompare($1.title) == .orderedAscending
@@ -155,6 +205,7 @@ final class SessionStore: ObservableObject {
         connectionError = nil
         defer { busyConnecting = false }
         if force {
+            screen.close()
             client.close()
             models = []
         }
@@ -241,25 +292,43 @@ final class SessionStore: ObservableObject {
         rehearsing = false
         previewing = false
         overlay?.hide()
+        screenPanel?.hide()
     }
 
     var sessionHints: [Hint] {
         var items = meeting?.hints ?? []
-        if let current, items.last?.id != current.id { items.append(current) }
-        return items
+        if let current, !items.contains(where: { $0.id == current.id }) { items.append(current) }
+        items += screen.drafts
+        return items.sorted { $0.at < $1.at }
+    }
+
+    private func refreshScreen() {
+        guard let screenPanel else { return }
+        if phase == .listening, display.connected || slides.current != nil || screen.generating {
+            let cards = (meeting?.hints.filter { $0.origin == .screen } ?? []) + screen.drafts
+            screenPanel.show(settings: prefs.screenOverlay, hints: cards, progress: screen.generating, preview: false,
+                             fallback: nil, paused: paused, selection: screen.selection)
+        } else if previewing {
+            screenPanel.show(settings: prefs.screenOverlay, hints: [.screenExample], progress: false, preview: true,
+                             fallback: nil)
+        } else {
+            screenPanel.hide()
+        }
     }
 
     func refreshPanel() {
         guard let overlay else { return }
         if phase == .listening || rehearsing {
-            overlay.show(
-                settings: prefs.overlay, hints: sessionHints, progress: generating && current != nil, preview: rehearsing,
-                fallback: warning, paused: paused, listeningForCue: awaitingQuestion, hasList: slides.hasList)
+            var spoken = meeting?.hints.filter { $0.origin != .screen } ?? []
+            if let current, spoken.last?.id != current.id { spoken.append(current) }
+            overlay.show(settings: prefs.overlay, hints: spoken, progress: generating && current != nil,
+                         preview: rehearsing, fallback: warning, paused: paused, listeningForCue: awaitingQuestion)
         } else if previewing {
             overlay.show(settings: prefs.overlay, hints: [.example, .followUp], progress: false, preview: true, fallback: nil)
         } else {
             overlay.hide()
         }
+        refreshScreen()
     }
 
     func prepareIndex() async {
@@ -275,7 +344,7 @@ final class SessionStore: ObservableObject {
         gate = QuestionGate()
         paused = false
         resetCue()
-        clearDisplay()
+        if !display.connected { clearDisplay() }
         current = nil
         warning = nil
         firstWords = nil
@@ -358,6 +427,7 @@ final class SessionStore: ObservableObject {
             capture?.pause()
             display.pause()
             screenExpiry?.cancel()
+            slides.release(screen.pause())
             slides.pause()
         } else {
             capture?.resume(rewind: rewind, emit: audioSink())
@@ -372,7 +442,6 @@ final class SessionStore: ObservableObject {
         let previousKey = slides.current?.key
         let input = slides.update(page)
         if previousKey != page.key {
-            queue.removeAll { $0.origin == .screen }
             screenExpiry?.cancel()
             if slides.previous != nil {
                 screenExpiry = Task { [weak self] in
@@ -380,23 +449,14 @@ final class SessionStore: ObservableObject {
                     if !Task.isCancelled { self?.slides.expire(at: Date()) }
                 }
             }
-            refreshPanel()
         }
-        if let input {
-            // A stable replacement slide can arrive before a single token of
-            // the old task. Don't leave the new question behind a stale one.
-            if generating, activeOrigin == .screen, firstWords == nil {
-                cancelAnswer(reason: "На экране новое задание.", keepQueue: true)
-                current = nil
-            }
-            enqueue(input)
-        }
+        screen.synchronize(slides.visible, input: input?.screen, at: page.captured)
     }
 
     private func clearDisplay() {
         screenExpiry?.cancel()
+        screen.close()
         slides = ScreenMemory()
-        queue.removeAll { $0.origin == .screen }
         for i in queue.indices { queue[i].screen = nil }
         if phase == .listening { refreshPanel() }
     }
@@ -446,6 +506,7 @@ final class SessionStore: ObservableObject {
         cancelAnswer()
         queue = []
         overlay?.hide()
+        screenPanel?.hide()
         let audio = capture
         capture = nil
         Task {
@@ -562,6 +623,9 @@ final class SessionStore: ObservableObject {
     private func enqueue(_ input: CallInput) {
         guard !paused else { return }
         let line = input.line
+        if let item = input.screen?.selection, ScreenPage.isListCommand(line.text), screen.focus(item) {
+            return
+        }
         // Combine adjacent speech fragments while a response is in flight.
         // Never merge across a reply from the local speaker.
         if input.origin == .remote, queue.last?.origin == .remote, let prev = queue.last?.line,
@@ -603,7 +667,8 @@ final class SessionStore: ObservableObject {
         guard !paused, !generating, phase == .listening || rehearsing, !queue.isEmpty else { return }
         let input = queue.removeFirst()
         let line = input.line
-        let memory = ReplyContext(line: line, meeting: meeting)
+        let memory = ReplyContext(line: line, meeting: meeting,
+                                  screenFocus: screen.selection.focus, refersToScreen: input.screen?.isReferenced == true)
         let passages = memory.passages(for: input.searchText, in: search)
         let prompt = Prompt(question: line.text, context: memory.dialogue, passages: passages, prefs: prefs,
                             memory: memory, origin: input.origin, screen: input.screen)
@@ -620,7 +685,6 @@ final class SessionStore: ObservableObject {
         current = explicit ? hint : nil
         firstWords = nil
         generating = true
-        activeOrigin = input.origin
         progressID = hint.id
         refreshPanel()
         let model = input.model(preferred: prefs.model, choices: models)
@@ -658,8 +722,6 @@ final class SessionStore: ObservableObject {
                 if current?.body.isEmpty != false { current?.body = "Не удалось получить подсказку." }
                 current?.problem = error.localizedDescription
             }
-            if activeOrigin == .screen && (skip || current?.problem != nil) { slides.allowSpokenRetry() }
-            activeOrigin = nil
             generating = false
             if !skip, let final = current, meeting != nil {
                 meeting?.hints.append(final)
@@ -675,7 +737,7 @@ final class SessionStore: ObservableObject {
         }
     }
 
-    private func cancelAnswer(reason: String = "Сеанс остановлен до завершения ответа.", keepQueue: Bool = false) {
+    private func cancelAnswer(reason: String = "Сеанс остановлен до завершения ответа.") {
         progressID = UUID()
         delayed?.cancel()
         responding?.cancel()
@@ -686,7 +748,6 @@ final class SessionStore: ObservableObject {
             meeting?.hints.append(hint)
         }
         generating = false
-        activeOrigin = nil
-        if !keepQueue { queue = [] }
+        queue = []
     }
 }

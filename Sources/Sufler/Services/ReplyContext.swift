@@ -8,11 +8,16 @@ struct ReplyContext {
     let repeated: Bool
     var topic: String? { previous.map { $0.topic ?? $0.question } }
 
-    init(line: Utterance, meeting: Meeting?) {
+    init(line: Utterance, meeting: Meeting?, screenFocus: UUID? = nil, refersToScreen: Bool = false) {
         let transcript = meeting?.transcript ?? []
         let end = transcript.lastIndex(where: { $0.id == line.id }) ?? transcript.endIndex
         dialogue = Array(transcript[..<end].suffix(14))
-        previous = meeting?.hints.last(where: { $0.problem == nil && !$0.body.isEmpty })
+        // An automatic list can finish in the middle of an unrelated
+        // spoken exchange. Preserve that exchange for short follow-ups.
+        let answers = (meeting?.hints ?? []).lazy.filter { $0.problem == nil && !$0.body.isEmpty }
+        let speech = answers.last { $0.origin != .screen }
+        let focused = screenFocus.flatMap { id in answers.last { $0.id == id } }
+        previous = (refersToScreen ? focused : speech) ?? focused ?? answers.last
         repeated = previous.map { QuestionGate.words($0.question) == QuestionGate.words(line.text) } ?? false
     }
 

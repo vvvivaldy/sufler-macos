@@ -131,7 +131,7 @@ final class ScreenLogicTests: XCTestCase {
         XCTAssertNotNil(memory.update(ScreenPage(text: "Дано время 15:06.\nСколько осталось до 16:00?")))
         XCTAssertNotNil(memory.update(ScreenPage(text: "Дано время 15:07.\nСколько осталось до 16:00?")))
         let separated = ScreenPage(text: "1.\nНазовите автора.\n2.\nУкажите дату.")
-        XCTAssertNil(memory.update(separated))
+        XCTAssertEqual(memory.update(separated)?.screen?.tasks.map(\.number), [1, 2])
         let first = memory.spoken(Utterance(speaker: .me, text: "Первый"), origin: .reading)
         XCTAssertEqual(first?.screen?.selection, "Назовите автора.")
         memory.pause()

@@ -156,12 +156,12 @@ final class ScreenStreamTests: XCTestCase {
         }
         question.stringValue = "Какова сумма семи и сорока?"
         window.display()
-        try await wait(until: { store.generating })
-        XCTAssertTrue(store.generating)
+        try await wait(until: { store.screen.generating })
+        XCTAssertTrue(store.screen.generating)
         try await Task.sleep(nanoseconds: 300_000_000)
         store.togglePause()
         display.pause()
-        XCTAssertFalse(store.generating)
+        XCTAssertFalse(store.screen.generating)
         XCTAssertTrue(store.sessionHints.isEmpty)
         question.stringValue = "Чему равна сумма чисел 386 и 154?"
         window.display()
@@ -169,11 +169,11 @@ final class ScreenStreamTests: XCTestCase {
         let start = Date()
         store.togglePause()
         display.listen()
-        try await wait(until: { store.current?.body.isEmpty == false }, seconds: 25)
+        try await wait(until: { store.screen.drafts.first?.body.isEmpty == false || store.meeting?.hints.last?.origin == .screen }, seconds: 25)
         let elapsed = -start.timeIntervalSinceNow
-        try await wait(until: { !store.generating })
+        try await wait(until: { !store.screen.generating })
         let result = try XCTUnwrap(store.meeting?.hints.last)
-        print("Native video to first text:", elapsed, "model", store.firstWords ?? -1, "answer", result.body)
+        print("Native video to first text:", elapsed, "model", store.screen.firstWords ?? -1, "answer", result.body)
         XCTAssertEqual(store.meeting?.hints.count, 1)
         XCTAssertTrue(result.body.contains("540"))
         XCTAssertNil(result.problem)

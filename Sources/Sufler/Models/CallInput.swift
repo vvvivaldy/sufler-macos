@@ -88,11 +88,14 @@ struct ScreenEvidence {
     var previous: String?
     var images: [Data] = []
     var isReferenced = false
+    var tasks: [ScreenTask] = []
+    var textDetail: Data?
 }
 
 struct ScreenPage {
     var text: String
     var image: Data?
+    var textDetail: Data?
     var captured = Date()
 
     // Drop only whole lines of common conferencing chrome. Times, signs and
@@ -100,9 +103,18 @@ struct ScreenPage {
     private static let chrome = try! NSRegularExpression(
         pattern: #"(?i)^(?:(?:запись|rec|встреча|длительность|время звонка)?\s*[•⏺●]?\s*\d{1,2}:\d\d(?::\d\d)?(?:\s*[ap]m)?|(?:участники|participants|чат|chat)\s*[(]?\d*[)]?|включить звук|выключить звук|демонстрация экрана|показывает экран|остановить показ|поднять руку|покинуть встречу|завершить вызов|вы говорите с выключенным микрофоном)$"#)
 
+    // Word style previews are often read as "AaBb...?", even with
+    // high confidence. Match the specimen or a *pair* of toolbar labels.
+    private static let tools = try! NSRegularExpression(
+        pattern: #"(?i)(?:[аa]{2}[бb]{2}[вb]?|aabbcc|(?:обычн\w*|без инте\w*|заголов\w*|вставка|разметка|рецензирование|главная|макет|конструктор|показать|участники|чат|поднять руку|отключить звук)\b.{0,28}\b(?:без инте\w*|заголов\w*|разметка|макет|рецензирование|вставка|главная|участники|чат|поднять руку|отключить звук)\b)"#)
+
     static func content(_ text: String) -> String {
-        text.components(separatedBy: .newlines).map(\.clean).filter { row in
-            !row.isEmpty && chrome.firstMatch(in: row, range: NSRange(row.startIndex..., in: row)) == nil
+        text.components(separatedBy: .newlines).map { raw in
+            let line = raw.clean
+            if line.hasSuffix("|"), !line.dropLast().contains("|") { return String(line.dropLast()).clean }
+            return line
+        }.filter { row in
+            !row.isEmpty && !matches(chrome, row) && (!matches(tools, row) || startsTask(row))
         }.joined(separator: "\n")
     }
 
@@ -120,7 +132,7 @@ struct ScreenPage {
     private static let enumeration = try! NSRegularExpression(
         pattern: #"(?i)^\s*(?:(?:вопрос|задание|пункт)\s*№?\s*)?(\d{1,2})\s*[.):]\s*(?!\d)(.+)$"#)
     private static let command = try! NSRegularExpression(
-        pattern: #"(?i)^(?:(?:так|ну|и|а|теперь|давайте|тогда|пожалуйста|возьмем|по|вопрос|номер|пункт)\s+)*(?:\d{1,2}|один|два|три|четыре|пять|шесть|семь|восемь|девять|десять|перв\w*|втор\w*|трет\w*|четверт\w*|пят\w*|шест\w*|седьм\w*|восьм\w*|девят\w*|десят\w*|следующ\w*|предыдущ\w*|последн\w*|по порядку)(?:\s+(?:вопрос|пункт|задание|пожалуйста|на экране|со слайда))*$"#)
+        pattern: #"(?i)^(?:(?:так|ну|и|а|итак|окей|ок|хорошо|ладно|теперь|ответьте|ответь|перейдем|на|к|давай|давайте|тогда|пожалуйста|возьмем|по|вопрос|номер|пункт)\s+)*(?:\d{1,2}|один|два|три|четыре|пять|шесть|семь|восемь|девять|десять|перв\w*|втор\w*|трет\w*|четверт\w*|пят\w*|шест\w*|седьм\w*|восьм\w*|девят\w*|десят\w*|следующ\w*|предыдущ\w*|последн\w*|по порядку)(?:\s+(?:вопрос|пункт|задание|пожалуйста|на экране|со слайда))*$"#)
     static func isListCommand(_ phrase: String) -> Bool {
         let cleaned = QuestionGate.words(phrase).joined(separator: " ")
         return command.firstMatch(in: cleaned, range: NSRange(cleaned.startIndex..., in: cleaned)) != nil
@@ -140,8 +152,18 @@ struct ScreenPage {
 
     private static func startsTask(_ row: String) -> Bool {
         let start = String(row.prefix(100)).normalized
-        return matches(task, start) || ["кто", "что", "как", "где", "когда", "чем", "зачем"].contains(start)
+        return matches(task, start) || start.hasPrefix("что ") || ["кто", "что", "как", "где", "когда", "чем", "зачем"].contains(start)
             || QuestionGate.detect(start.replacingOccurrences(of: "?", with: ""))
+    }
+
+    private static func actionable(_ row: String) -> Bool {
+        guard row.count >= 4, !matches(option, row), !matches(label, row),
+              row.contains(where: { $0.isLetter || $0.isNumber }) else { return false }
+        if row.hasSuffix("="), row.contains(where: \.isNumber) { return true }
+        if startsTask(row) { return QuestionGate.words(row).count >= 2 || row.contains("?") }
+        // A stray '?' between OCR fragments (toolbar icons, window
+        // controls) does not by itself make the whole row a question.
+        return row.hasSuffix("?") || row.hasSuffix("?!") || row.hasSuffix("?»")
     }
 
     private var paragraphs: [String] {
@@ -189,7 +211,7 @@ struct ScreenPage {
             }
         }
         if items.count > 1 { return items }
-        let questions = rows.filter { $0.contains("?") && $0.count > 3 && !Self.matches(Self.option, $0) }
+        let questions = rows.filter(actionable)
         if questions.count > 1 {
             return questions.enumerated().map { Item(number: $0.offset + 1, text: $0.element) }
         }
@@ -204,8 +226,8 @@ struct ScreenPage {
         guard Self.items(in: parts).isEmpty else { return nil }
         let rows = parts.filter { $0.count >= 4 && $0.contains(where: { $0.isLetter || $0.isNumber }) }
         let named = rows.first { Self.matches(Self.label, $0) }
-        let ask = rows.first { $0.contains("?") }
-        let request = rows.first { Self.matches(Self.task, $0.normalized) }
+        let ask = rows.first { $0.contains("?") && Self.actionable($0) }
+        let request = rows.first { Self.actionable($0) || Self.matches(Self.label, $0) }
         guard let target = ask ?? request else {
             if let exercise = rows.first(where: { $0.hasSuffix("=") && $0.contains(where: \.isNumber) }) {
                 return exercise
@@ -216,6 +238,33 @@ struct ScreenPage {
             return rows.dropFirst(index + 1).first.map { String($0.prefix(1100)) }
         }
         return String(target.prefix(1100))
+    }
+
+    /// One task per numbered item or logical paragraph. A single
+    /// question with multiple choices retains all its possible answers.
+    var tasks: [ScreenTask] {
+        let rows = paragraphs
+        let items = Self.items(in: rows)
+        let candidates: [Item]
+        if items.isEmpty {
+            guard let question else { return [] }
+            candidates = [Item(number: 0, text: question)]
+        } else {
+            candidates = items.filter { Self.actionable($0.text) }
+        }
+        let other = rows.filter { row in
+            !Self.matches(Self.label, row) && !items.contains { row.hasSuffix($0.text) }
+                && !candidates.contains { $0.text == row }
+        }
+        // Remember shared conditions and answer choices, not other
+        // questions. Appending a fourth item must not replay the first three.
+        let context = Self.key(other.joined(separator: "\n"))
+        var seen = Set<String>()
+        return candidates.compactMap { item in
+            let entry = ScreenTask(number: item.number == 0 ? nil : item.number,
+                                   text: String(item.text.prefix(1100)), context: context)
+            return seen.insert(entry.key).inserted ? entry : nil
+        }
     }
 
     static func visual(_ t: String) -> Bool {
@@ -237,5 +286,18 @@ struct ScreenPage {
         let important: (String) -> Bool = { $0 == "не" || $0 == "без" || $0.contains(where: \.isNumber) }
         guard min(x.count, y.count) >= 5, x.filter(important) == y.filter(important) else { return false }
         return Double(Set(x).intersection(y).count) / Double(max(Set(x).count, Set(y).count)) >= 0.88
+    }
+}
+
+struct ScreenTask: Equatable {
+    let number: Int?
+    let text: String
+    let key: String
+
+    init(number: Int?, text: String, context: String) {
+        self.number = number
+        self.text = text
+        let stripped = text.replacingOccurrences(of: #"^\d{1,2}[.):]\s+"#, with: "", options: .regularExpression)
+        key = context + "\n" + ScreenPage.key(stripped)
     }
 }

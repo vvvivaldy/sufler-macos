@@ -125,21 +125,28 @@ struct PromptCard: View {
     }
 }
 
-private let accent = Color(red: 0.44, green: 0.94, blue: 0.79)
+private let voiceAccent = Color(red: 0.44, green: 0.94, blue: 0.79)
+private let screenAccent = Color(red: 0.51, green: 0.82, blue: 1)
 
 private struct AnswerRow: View {
     let hint: Hint
     let number: Int
     let style: OverlaySettings
+    private var accent: Color { hint.origin == .screen ? screenAccent : voiceAccent }
+    private var label: String {
+        if hint.body.isEmpty && hint.problem == nil { return "Готовлю ответ…" }
+        if hint.origin == .screen && !hint.sources.isEmpty { return hint.sources.joined(separator: " · ") }
+        return hint.sourceLabel
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if number > 1 {
                 Rectangle().fill(.white.opacity(0.17)).frame(height: 1).padding(.bottom, 6)
             }
             HStack(spacing: 8) {
-                Text(String(format: "%02d", number)).monospacedDigit().foregroundStyle(accent)
-                Text(hint.sourceLabel.isEmpty ? "Готовлю ответ…" : hint.sourceLabel)
-                    .lineLimit(1).truncationMode(.middle).help(hint.sourceLabel)
+                Text(hint.screenNumber.map { "№\($0)" } ?? String(format: "%02d", number))
+                    .monospacedDigit().foregroundStyle(accent)
+                Text(label).lineLimit(1).truncationMode(.middle).help(hint.sourceLabel)
                 Spacer(minLength: 4)
                 Text(hint.at, format: .dateTime.hour().minute()).monospacedDigit()
             }
@@ -172,6 +179,8 @@ private struct AnswerRow: View {
 
 private struct FeedHeader: View {
     let title: String
+    let forScreen: Bool
+    private var accent: Color { forScreen ? screenAccent : voiceAccent }
     let preview: Bool
     let collapsed: Bool
     let browsing: Bool
@@ -183,12 +192,15 @@ private struct FeedHeader: View {
     let jump: () -> Void
     let replay: () -> Void
     let toggle: () -> Void
+    let position: Int?
+    let total: Int
+    let navigate: (Int) -> Void
     var body: some View {
         HStack(spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
                 Text(title).lineLimit(1).truncationMode(.tail)
-                if count > 0 && !paused {
+                if count > 0 && !paused && total < 2 {
                     Text("\(count)").monospacedDigit()
                         .padding(.horizontal, 7).padding(.vertical, 2).background(.white.opacity(0.12), in: Capsule())
                 }
@@ -197,6 +209,18 @@ private struct FeedHeader: View {
             .font(.system(size: 13, weight: .semibold)).foregroundStyle(paused ? Color.orange : accent)
             .frame(maxHeight: .infinity)
             .overlay(DragArea(moved: move).help("Перетащите окно за заголовок"))
+            if !paused && !collapsed, let position, total > 1 {
+                HStack(spacing: 0) {
+                    Button { navigate(-1) } label: {
+                        Image(systemName: "chevron.left").frame(width: 26, height: 28)
+                    }.disabled(position == 0).help("Предыдущий вопрос")
+                    Text("\(position + 1)/\(total)").monospacedDigit()
+                    Button { navigate(1) } label: {
+                        Image(systemName: "chevron.right").frame(width: 26, height: 28)
+                    }.disabled(position + 1 == total).help("Следующий вопрос")
+                }.font(.system(size: 12, weight: .semibold))
+                    .background(.white.opacity(0.1), in: Capsule())
+            }
             if !paused && !collapsed && (browsing || pending) {
                 Button(action: jump) {
                     Label(browsing ? "Вниз" : "Сразу", systemImage: browsing ? "arrow.down" : "forward.end.fill")
@@ -263,7 +287,15 @@ final class OverlayController: NSObject {
     private var generating = false
     private var paused = false
     private var listeningForCue = false
-    private var hasList = false
+    private let forScreen: Bool
+    private var selection = ScreenAnswers.Selection()
+    private var pinned: UUID?
+    var onMove: ((Int) -> Void)?
+
+    init(forScreen: Bool = false) {
+        self.forScreen = forScreen
+        super.init()
+    }
     private var collapsed = false
     private var fallback: String?
     private var ticking: Task<Void, Never>?
@@ -276,10 +308,18 @@ final class OverlayController: NSObject {
     private var compact: Bool { collapsed || feed.items.isEmpty }
 
     func show(settings: OverlaySettings, hints: [Hint], progress: Bool, preview: Bool, fallback: String?,
-              paused: Bool = false, listeningForCue: Bool = false, hasList: Bool = false) {
+              paused: Bool = false, listeningForCue: Bool = false, selection: ScreenAnswers.Selection? = nil) {
         self.paused = paused
         self.listeningForCue = listeningForCue
-        self.hasList = hasList
+        if let selection, selection.revision != self.selection.revision {
+            // Keep the first answer in view while the remaining rows grow.
+            // An explicit choice also jumps past any slow reading animation.
+            if !browsing || self.selection.ids == selection.ids {
+                pinned = selection.focus
+                browsing = false
+            }
+            self.selection = selection
+        }
         let changedSpeed = settings.wordsPerMinute != self.settings.wordsPerMinute
         if changedSpeed || settings.instant { stopTimer() }
         self.settings = settings
@@ -289,7 +329,9 @@ final class OverlayController: NSObject {
         if preview && hints.count == 2 && feed.items.isEmpty {
             feed.update([hints[0]], instant: true)
         }
+        let chosen = pinned.flatMap { id in hints.firstIndex(where: { $0.id == id }) }
         feed.update(hints, instant: settings.instant)
+        if let chosen, chosen > feed.index { feed.reveal(chosen) }
         if panel == nil { build() }
         place()
         render()
@@ -299,7 +341,7 @@ final class OverlayController: NSObject {
     private func build() {
         let window = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                              backing: .buffered, defer: false)
-        window.title = "Суфлёр • Подсказки"
+        window.title = forScreen ? "Суфлёр • Экран" : "Суфлёр • Подсказки"
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = true
@@ -340,13 +382,14 @@ final class OverlayController: NSObject {
 
     private func makeHeader() -> FeedHeader {
         let status: String
-        if paused { status = "Пауза" }
+        if paused { status = forScreen ? "Экран · пауза" : "Пауза" }
+        else if forScreen { status = generating && !collapsed ? "Экран · пишу…" : "С экрана" }
         else if listeningForCue { status = "Слушаю вопрос" }
         else if let fallback { status = fallback }
         else if generating && !collapsed { status = "Готовлю ответ…" }
-        else if hasList { status = "Назовите номер" }
         else { status = feed.items.isEmpty ? "Слушаю" : "Подсказки" }
-        return FeedHeader(title: preview ? "Предпросмотр" : status, preview: preview, collapsed: collapsed,
+        return FeedHeader(title: preview ? (forScreen ? "С экрана" : "Разговор") : status, forScreen: forScreen,
+            preview: preview, collapsed: collapsed,
             browsing: browsing, pending: feed.pending, count: feed.items.count,
             paused: paused, pause: { [weak self] rewind in self?.onPause?(rewind) },
             move: { [weak self] window in
@@ -377,7 +420,8 @@ final class OverlayController: NSObject {
                     self.place()
                     self.render()
                 }
-            })
+            }, position: selection.focus.flatMap { selection.ids.firstIndex(of: $0) },
+            total: selection.ids.count, navigate: { [weak self] in self?.onMove?($0) })
     }
 
     private func place() {
@@ -439,7 +483,9 @@ final class OverlayController: NSObject {
             }
             document.setFrameSize(CGSize(width: width, height: max(top, scroll.contentSize.height)))
             let bottom = max(0, top - scroll.contentSize.height)
-            scroll.contentView.scroll(to: CGPoint(x: 0, y: browsing ? min(bottom, offset) : bottom))
+            let position = pinned.flatMap { id in rows.first(where: { $0.rootView.hint.id == id })?.view.frame.minY }
+            let target = position.map { max(0, $0 - 1) } ?? (browsing ? offset : bottom)
+            scroll.contentView.scroll(to: CGPoint(x: 0, y: min(bottom, target)))
             scroll.reflectScrolledClipView(scroll.contentView)
             updateFade()
             if browsing && bottom <= offset + 3 {
@@ -465,6 +511,7 @@ final class OverlayController: NSObject {
 
     @objc private func didScroll() {
         guard !updating, !compact else { return }
+        pinned = nil
         updateFade()
         let away = document.frame.height - scroll.contentView.bounds.maxY > 3
         if browsing != away {
@@ -474,6 +521,7 @@ final class OverlayController: NSObject {
     }
 
     func jump() {
+        pinned = nil
         stopTimer()
         if !browsing { feed.finish() }
         browsing = false
@@ -501,6 +549,8 @@ final class OverlayController: NSObject {
     func hide() {
         stopTimer()
         panel?.orderOut(nil)
+        selection = ScreenAnswers.Selection()
+        pinned = nil
         lastPlacement = nil
         feed = ReadingFeed()
         rows.forEach { $0.view.removeFromSuperview() }

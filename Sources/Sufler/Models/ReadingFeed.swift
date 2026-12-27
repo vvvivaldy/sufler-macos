@@ -67,6 +67,13 @@ struct ReadingFeed {
         lastWordAt = prefix.isEmpty ? nil : now
     }
 
+    mutating func reveal(_ position: Int) {
+        guard items.indices.contains(position) else { return }
+        index = position
+        prefix = items[position].body
+        lastWordAt = ProcessInfo.processInfo.systemUptime
+    }
+
     mutating func finish(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         index = max(0, items.count - 1)
         prefix = items.last?.body ?? ""
