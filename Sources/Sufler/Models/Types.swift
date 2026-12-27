@@ -56,7 +56,7 @@ enum Sensitivity: String, Codable, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .strict: "Только явные вопросы"
-        case .normal: "Вопросы и просьбы"
+        case .normal: "По смыслу разговора"
         case .broad: "Также возражения"
         }
     }
@@ -130,6 +130,7 @@ struct Hint: Identifiable, Codable, Equatable {
     var body = ""
     var sources: [String] = []
     var problem: String?
+    var topic: String?
     var sourceLabel: String { sources.joined(separator: " · ") }
     static let followUp = Hint(
         question: "Как понять, что пилот прошёл успешно?",

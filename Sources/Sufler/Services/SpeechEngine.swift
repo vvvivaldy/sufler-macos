@@ -108,7 +108,7 @@ private final class StreamDecoder {
         // The ASR can wait three seconds for a low-confidence turn. Finalize
         // earlier only when both the VAD and the energy agree on a pause.
         if speaker == .other, pauseDetected, trailingSilence >= 10400,
-            partial.split(separator: " ").count >= 3, QuestionGate.detect(partial)
+            !partial.isEmpty, QuestionGate.detect(partial) || trailingSilence >= 14400
         {
             finishAndRenew()
         }

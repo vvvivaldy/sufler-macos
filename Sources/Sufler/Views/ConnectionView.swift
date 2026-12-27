@@ -54,7 +54,9 @@ struct ConnectionView: View {
                             store.selectedModel?.fastTier == nil)
                     }
                     HStack {
-                        RowLabel("questionmark.bubble", "Когда подсказывать")
+                        RowLabel("questionmark.bubble", "Когда подсказывать",
+                            store.prefs.sensitivity == .strict ? "Только реплики со знаком вопроса." :
+                                "ИИ оценивает реплики по смыслу. Даже пропуск расходует квоту.")
                         Spacer()
                         Picker("Когда подсказывать", selection: $store.prefs.sensitivity) {
                             ForEach(Sensitivity.allCases) { mode in Text(mode.title).tag(mode) }
@@ -78,12 +80,12 @@ struct ConnectionView: View {
                 }
                 Note(
                     text:
-                        "Для ответа отправляются текст вопроса, недавние реплики, контекст и выбранные отрывки документов. Подборки, настройки и история сохраняются на Mac в обычных JSON-файлах. Условия обработки запросов зависят от вашего аккаунта ChatGPT.",
+                        "Для ответа отправляются текст вопроса, недавние реплики, контекст и выбранные отрывки документов. Модель получает также предыдущую подсказку и вопрос по теме. Подборки, настройки и история сохраняются на Mac в обычных JSON-файлах. Условия обработки запросов зависят от вашего аккаунта ChatGPT.",
                     icon: "lock")
                 HStack {
                     Button("Открыть папку данных") { NSWorkspace.shared.open(store.vault.root) }.buttonStyle(.link)
                     Spacer()
-                    Text("Суфлёр 1.2.0  ·  GPLv3+").foregroundStyle(.secondary)
+                    Text("Суфлёр 1.3.0  ·  GPLv3+").foregroundStyle(.secondary)
                 }.font(.caption)
             }.page()
         }

@@ -214,7 +214,7 @@ final class SessionStore: ObservableObject {
         guard let overlay else { return }
         if phase == .listening || rehearsing {
             overlay.show(
-                settings: prefs.overlay, hints: sessionHints, progress: generating, preview: rehearsing, fallback: warning)
+                settings: prefs.overlay, hints: sessionHints, progress: generating && current != nil, preview: rehearsing, fallback: warning)
         } else if previewing {
             overlay.show(settings: prefs.overlay, hints: [.example, .followUp], progress: false, preview: true, fallback: nil)
         } else {
@@ -393,7 +393,11 @@ final class SessionStore: ObservableObject {
     }
 
     private func enqueue(_ line: Utterance) {
-        if let prev = queue.last, line.at.timeIntervalSince(prev.at) < 1.6 {
+        // Combine adjacent speech fragments while a response is in flight.
+        // Never merge across a reply from the local speaker.
+        if let prev = queue.last, line.at.timeIntervalSince(prev.at) < 1.5,
+            !prev.text.contains("?"), meeting?.transcript.dropLast().last?.speaker == .other,
+            QuestionGate.words(prev.text) != QuestionGate.words(line.text) {
             queue[queue.count - 1].text += " " + line.text
         } else {
             queue.append(line)
@@ -422,22 +426,21 @@ final class SessionStore: ObservableObject {
 
     private func next() {
         guard !generating, phase == .listening || rehearsing, !queue.isEmpty else { return }
-        var line = queue.removeFirst()
-        if queue.count > 1 {
-            line.text = ([line.text] + queue.map(\.text)).joined(separator: " ")
-            queue = []
-        }
-        let context = (meeting?.transcript ?? []).suffix(18).filter { $0.id != line.id }
-        let passages = search.search(line.text, context: context.suffix(3).map(\.text).joined(separator: " "))
-        let prompt = Prompt(question: line.text, context: context, passages: passages, prefs: prefs)
+        let line = queue.removeFirst()
+        let memory = ReplyContext(line: line, meeting: meeting)
+        let passages = memory.passages(for: line.text, in: search)
+        let prompt = Prompt(question: line.text, context: memory.dialogue, passages: passages, prefs: prefs, memory: memory)
+        let explicit = rehearsing || line.text.contains("?")
         var hint = Hint(question: line.text)
-        if let hit = passages.first, hit.relevant {
+        if explicit, memory.previous == nil, let hit = passages.first, hit.relevant {
             let compact = hit.text.compactSpaces
             hint.body = String(compact.prefix(210)) + (compact.count > 210 ? "…" : "")
             hint.sources = ["Фрагмент · " + hit.source]
         }
         let original = hint
-        current = hint
+        // An ambiguous fragment may be a statement. Do not flash a draft
+        // or a passage in the feed before the model confirms a response.
+        current = explicit ? hint : nil
         firstWords = nil
         generating = true
         progressID = hint.id
@@ -453,14 +456,17 @@ final class SessionStore: ObservableObject {
                         return
                     }
                     if self.firstWords == nil { self.firstWords = Date().timeIntervalSince(started) }
+                    if self.current == nil { self.current = original }
                     self.current?.body = text
                     self.current?.sources = sources
                     self.refreshPanel()
                 }
                 guard progressID == original.id else { return }
                 if let (text, sources) = prompt.parse(raw, final: true) {
+                    if current == nil { current = original }
                     current?.body = text
                     current?.sources = sources
+                    if prompt.continuesTopic(raw) || memory.repeated { current?.topic = memory.topic }
                 } else {
                     skip = true
                     current =
@@ -470,6 +476,7 @@ final class SessionStore: ObservableObject {
                 }
             } catch {
                 guard progressID == original.id, !Task.isCancelled else { return }
+                if current == nil { current = original }
                 if current?.body.isEmpty != false { current?.body = "Не удалось получить подсказку." }
                 current?.problem = error.localizedDescription
             }
