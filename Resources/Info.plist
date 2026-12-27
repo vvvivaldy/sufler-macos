@@ -7,13 +7,13 @@
 <key>CFBundleName</key><string>Суфлёр</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>Sufler.icns</string>
-<key>CFBundleShortVersionString</key><string>1.0.0</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>1.1.0</string>
+<key>CFBundleVersion</key><string>2</string>
 <key>CFBundleDevelopmentRegion</key><string>ru</string>
 <key>LSMinimumSystemVersion</key><string>14.4</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSMicrophoneUsageDescription</key><string>Чтобы отличать ваши реплики от вопросов собеседника и учитывать их в подсказках. Аудио обрабатывается на Mac.</string>
 <key>NSAudioCaptureUsageDescription</key><string>Чтобы распознавать речь собеседников из звука других приложений. Аудио обрабатывается на Mac.</string>
-<key>NSHumanReadableCopyright</key><string>Суфлёр · GPL-3.0-or-later · TinyASR / Silero VAD</string>
+<key>NSHumanReadableCopyright</key><string>Суфлёр · GPL-3.0-or-later · TinyASR / Silero VAD / WebRTC</string>
 </dict></plist>

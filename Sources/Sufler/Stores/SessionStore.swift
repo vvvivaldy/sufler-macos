@@ -52,7 +52,8 @@ final class SessionStore: ObservableObject {
     @Published var remoteLevel = 0.0
     @Published var heardRemote = false
     @Published var heardMic = false
-    @Published var pendingLine = ""
+    @Published var testLines: [Speaker: String] = [:]
+    @Published var echoActive = false
     @Published var preparingIndex = false
     let vault: Vault
     private var canSavePrefs = true
@@ -236,7 +237,8 @@ final class SessionStore: ObservableObject {
         micPartial = ""
         heardMic = false
         heardRemote = false
-        pendingLine = ""
+        testLines = [:]
+        echoActive = false
     }
 
     func start(test: Bool = false) {
@@ -286,6 +288,9 @@ final class SessionStore: ObservableObject {
 
     func testSignal() {
         guard phase == .checking else { return }
+        testLines = [:]
+        heardMic = false
+        heardRemote = false
         if synthesizer == nil { synthesizer = AVSpeechSynthesizer() }
         synthesizer?.stopSpeaking(at: .immediate)
         let sample = AVSpeechUtterance(string: "Тест звука. Сколько времени займёт подключение команды?")
@@ -341,6 +346,7 @@ final class SessionStore: ObservableObject {
         switch event {
         case .level(let who, let value):
             if who == .me {
+                if !echoActive { echoActive = true }
                 micLevel = value
                 if value > 0.012 { heardMic = true }
             } else {
@@ -361,7 +367,10 @@ final class SessionStore: ObservableObject {
             refreshPanel()
         case .phrase(let line):
             if phase == .checking || (phase == .preparing && meeting == nil) {
-                pendingLine = line.speaker.title + " · " + line.text
+                // Keep both channel results independently. Show even residual echo
+                // during the test instead of hiding it with transcript matching.
+                let previous = testLines[line.speaker, default: ""]
+                testLines[line.speaker] = String((previous + " " + line.text).clean.suffix(210))
                 return
             }
             guard meeting != nil else { return }

@@ -68,7 +68,6 @@ private final class StreamDecoder {
     private var pauseDetected = false
     private var lastPacket = ProcessInfo.processInfo.systemUptime
     let speaker: Speaker
-    private var resampler = MonoResampler()
     private var audio = [Float]()
     private var partial = ""
     private let emit: (SpeechEvent) -> Void
@@ -91,9 +90,10 @@ private final class StreamDecoder {
 
     deinit { tinyasr_session_free(session) }
 
-    func push(_ samples: [Float], hz: Double) {
+    func push(_ samples: [Float]) {
+        guard !samples.isEmpty else { return }
         lastPacket = ProcessInfo.processInfo.systemUptime
-        audio += resampler.process(samples, at: hz)
+        audio += samples
         if audio.count < 1280 { return }
         let rms = sqrt(audio.reduce(0.0) { $0 + Double($1 * $1) } / Double(audio.count))
         emit(.level(speaker, min(1.0, rms * 8)))
@@ -170,8 +170,12 @@ final class SpeechEngine {
     private var model: OpaquePointer?
     private var streams: [Speaker: StreamDecoder] = [:]
     private var stopped = false
+    private var renderConverter = MonoResampler()
+    private var micConverter = MonoResampler()
+    private let echo: EchoCanceller?
     private var watchdog: DispatchSourceTimer?
     init(resources: URL, microphone: Bool, vocabulary: String = "", emit: @escaping (SpeechEvent) -> Void) throws {
+        echo = microphone ? try EchoCanceller() : nil
         let vad = resources.appendingPathComponent("vad.onnx").path
         let asr = resources.appendingPathComponent("ru.tzf").path
         var error = [CChar](repeating: 0, count: 512)
@@ -197,10 +201,19 @@ final class SpeechEngine {
         streams.removeAll()
         tinyasr_free(model)
     }
-    func feed(_ samples: [Float], hz: Double, from speaker: Speaker) {
+    func feed(_ samples: [Float], hz: Double, from speaker: Speaker, at time: Double? = nil) {
         worker.async { [weak self] in
             guard let self, !self.stopped else { return }
-            self.streams[speaker]?.push(samples, hz: hz)
+            switch speaker {
+            case .other:
+                let playback = self.renderConverter.process(samples, at: hz)
+                self.echo?.playback(playback, at: time)
+                self.streams[.other]?.push(playback)
+            case .me:
+                guard let echo = self.echo else { return }
+                let mic = self.micConverter.process(samples, at: hz)
+                self.streams[.me]?.push(echo.capture(mic, at: time))
+            }
         }
     }
     func finish() {
@@ -208,6 +221,7 @@ final class SpeechEngine {
             guard !stopped else { return }
             stopped = true
             watchdog?.cancel()
+            if let echo { streams[.me]?.push(echo.flush()) }
             for s in streams.values { s.end() }
             streams.removeAll()
         }

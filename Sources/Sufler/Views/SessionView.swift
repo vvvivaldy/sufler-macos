@@ -171,30 +171,43 @@ private struct LiveView: View {
             }
             if let warning = store.warning { Note(text: warning, icon: "exclamationmark.triangle") }
             Tile {
+                if store.echoActive {
+                    Label("Эхоподавление включено", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(Color.sea).font(.system(size: 12, weight: .semibold))
+                }
                 Meter(
                     title: "Собеседник", level: store.remoteLevel, heard: store.heardRemote,
-                    partial: store.remotePartial)
+                    partial: store.remotePartial, result: checking ? (store.testLines[.other] ?? "") : nil)
                 if store.prefs.microphone {
                     Divider()
-                    Meter(title: "Микрофон", level: store.micLevel, heard: store.heardMic, partial: store.micPartial)
+                    Meter(
+                        title: "Микрофон", level: store.micLevel, heard: store.heardMic, partial: store.micPartial,
+                        result: checking ? (store.testLines[.me] ?? "") : nil)
                 }
             }
             if checking {
                 Tile {
                     RowLabel(
                         "speaker.wave.2", "Воспроизведите речь на Mac",
-                        "Нажмите кнопку ниже или включите видео. У «Собеседника» появятся уровень и текст.")
+                        "Нажмите кнопку и помолчите. Текст должен появиться только в строке «Собеседник».")
                     Button("Произнести тестовую фразу") { store.testSignal() }.buttonStyle(ActionStyle(featured: true))
                     if store.prefs.microphone {
                         RowLabel(
-                            "mic", "Скажите несколько слов", "Лучше надеть наушники, чтобы микрофон не слышал динамики."
+                            "mic", "Скажите несколько слов",
+                            "В строке «Микрофон» должна появиться ваша фраза. Можно говорить одновременно с тестовым голосом."
                         )
                     }
-                    if !store.pendingLine.isEmpty { Text(store.pendingLine).textSelection(.enabled).font(.headline) }
+                    if let mic = store.testLines[.me], let remote = store.testLines[.other],
+                        QuestionGate.echo(mic, previous: [Utterance(speaker: .other, text: remote)], at: Date())
+                    {
+                        Note(
+                            text: "Оба канала распознали похожий текст. Убавьте громкость динамиков и повторите тест.",
+                            icon: "exclamationmark.triangle")
+                    }
                 }
                 Note(
                     text:
-                        "Если индикатор не реагирует, проверьте разрешения в разделе «Подключение» и перезапустите приложение."
+                        "Индикатор может реагировать на шум. Ориентируйтесь на текст в каждой строке. Если звука нет, проверьте разрешения в разделе «Подключение»."
                 )
             } else {
                 if let hint = store.current {
@@ -222,13 +235,21 @@ private struct Meter: View {
     let level: Double
     let heard: Bool
     let partial: String
+    let result: String?
     var body: some View {
         HStack(spacing: 14) {
-            StatusDot(color: heard ? .green : .secondary)
+            StatusDot(color: (result.map { !$0.isEmpty } ?? heard) ? .green : .secondary)
             Text(title).fontWeight(.medium).frame(width: 106, alignment: .leading)
             ProgressView(value: min(1, level * 2)).frame(width: 110)
-            Text(partial.isEmpty ? (heard ? "Звук поступал" : "Пока тихо") : partial).foregroundStyle(.secondary)
-                .lineLimit(2)
+            if let result {
+                let text = partial.isEmpty ? result : partial
+                Text(text.isEmpty ? "Речь пока не распознана" : text)
+                    .foregroundStyle(text.isEmpty ? Color.secondary : Color.primary)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            } else {
+                Text(partial.isEmpty ? (heard ? "Звук поступал" : "Пока тихо") : partial).foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
         }.frame(minHeight: 30)
     }
 }

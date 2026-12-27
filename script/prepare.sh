@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Build the one native dependency at a fixed revision. No global installation.
+# Build the native dependencies at a fixed revision. No global installation.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 rev=39021c5372df3d311c9968583c60331e03ab097b
 mkdir -p .vendor
+./script/prepare-aec.sh
 if [[ -f .vendor/libtinyasr.a && -f .vendor/ru.tzf && -f .vendor/vad.onnx && "$(cat .vendor/revision 2>/dev/null || true)" == "$rev" ]]; then exit 0; fi
 command -v cargo >/dev/null || { echo 'Install Rust (cargo, edition 2024) first.' >&2; exit 1; }
 d=".vendor/tinyasr-$rev"

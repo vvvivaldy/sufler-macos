@@ -25,7 +25,16 @@ final class LayoutTests: XCTestCase {
         window.contentView = hosted
         window.setContentSize(frame.size)
         store.models = [ModelChoice(id: store.prefs.model, name: "GPT-6 Luna", fastTier: "priority")]
-        for (i, section) in SectionID.allCases.enumerated() {
+        for (i, section) in (SectionID.allCases + [.start]).enumerated() {
+            if i == SectionID.allCases.count {
+                store.phase = .checking
+                store.receive(.level(.me, 0.008))
+                store.receive(
+                    .phrase(Utterance(speaker: .other, text: "Тест звука. Сколько времени займёт подключение команды?"))
+                )
+                XCTAssertTrue(store.echoActive)
+                XCTAssertNil(store.testLines[.me])
+            }
             store.section = section
             window.appearance = NSAppearance(named: i == 2 ? .darkAqua : .aqua)
             try await Task.sleep(nanoseconds: 240_000_000)

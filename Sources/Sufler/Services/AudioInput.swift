@@ -9,7 +9,7 @@ final class PlaybackTap {
     private var io: AudioDeviceIOProcID?
     private let queue = DispatchQueue(label: "sufler.playback", qos: .userInteractive)
 
-    func start(onSamples: @escaping ([Float], Double) -> Void) throws {
+    func start(onSamples: @escaping ([Float], Double, Double) -> Void) throws {
         let description = CATapDescription(monoGlobalTapButExcludeProcesses: [])
         description.uuid = UUID()
         description.name = "Суфлёр · звук приложений"
@@ -46,19 +46,24 @@ final class PlaybackTap {
                 hz = format.mSampleRate
             }
             let rate = hz
-            let status = AudioDeviceCreateIOProcIDWithBlock(&io, aggregate, queue) { _, input, _, _, _ in
+            let status = AudioDeviceCreateIOProcIDWithBlock(&io, aggregate, queue) { _, input, inputTime, _, _ in
                 let list = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
                 guard let first = list.first, let data = first.mData else { return }
                 let channels = max(1, Int(first.mNumberChannels))
                 let count = Int(first.mDataByteSize) / MemoryLayout<Float>.size / channels
                 guard count > 0 else { return }
+                let stamp = inputTime.pointee
+                let time =
+                    stamp.mFlags.contains(.hostTimeValid) && stamp.mHostTime > 0
+                    ? AVAudioTime.seconds(forHostTime: stamp.mHostTime)
+                    : AVAudioTime.seconds(forHostTime: mach_absolute_time()) - Double(count) / rate
                 let samples = data.assumingMemoryBound(to: Float.self)
                 if channels == 1 {
-                    onSamples(Array(UnsafeBufferPointer(start: samples, count: count)), rate)
+                    onSamples(Array(UnsafeBufferPointer(start: samples, count: count)), rate, time)
                 } else {
                     var mono = [Float](repeating: 0, count: count)
                     for i in 0..<count { mono[i] = (samples[i * channels] + samples[i * channels + 1]) * 0.5 }
-                    onSamples(mono, rate)
+                    onSamples(mono, rate, time)
                 }
             }
             try check(status, "подключение")
@@ -102,7 +107,7 @@ final class VoiceInput {
     private let control = DispatchQueue(label: "sufler.mic")
     private var ended = false
 
-    func start(receiver: @escaping ([Float], Double) -> Void, problem: @escaping (String) -> Void) throws {
+    func start(receiver: @escaping ([Float], Double, Double) -> Void, problem: @escaping (String) -> Void) throws {
         try control.sync { try install(receiver) }
         observer = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
@@ -115,19 +120,24 @@ final class VoiceInput {
         }
     }
 
-    private func install(_ receiver: @escaping ([Float], Double) -> Void) throws {
+    private func install(_ receiver: @escaping ([Float], Double, Double) -> Void) throws {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.channelCount > 0, format.sampleRate > 0, format.commonFormat == .pcmFormatFloat32 else {
             throw Issue("Проверьте доступность микрофона и устройство ввода.")
         }
-        input.installTap(onBus: 0, bufferSize: 1024, format: nil) { buffer, _ in
+        input.installTap(onBus: 0, bufferSize: 1024, format: nil) { buffer, stamp in
             let n = Int(buffer.frameLength)
             guard n > 0, let data = buffer.floatChannelData?[0] else { return }
             let stride = buffer.stride
             let samples =
                 stride == 1 ? Array(UnsafeBufferPointer(start: data, count: n)) : (0..<n).map { data[$0 * stride] }
-            receiver(samples, buffer.format.sampleRate)
+            let rate = buffer.format.sampleRate
+            let time =
+                stamp.isHostTimeValid && stamp.hostTime > 0
+                ? AVAudioTime.seconds(forHostTime: stamp.hostTime)
+                : AVAudioTime.seconds(forHostTime: mach_absolute_time()) - Double(n) / rate
+            receiver(samples, rate, time)
         }
         tapped = true
         engine.prepare()
@@ -169,7 +179,7 @@ final class AudioInput {
             let input = VoiceInput()
             do {
                 try input.start(
-                    receiver: { [engine] in engine.feed($0, hz: $1, from: .me) }, problem: { emit(.issue($0)) })
+                    receiver: { [engine] in engine.feed($0, hz: $1, from: .me, at: $2) }, problem: { emit(.issue($0)) })
                 microphone = input
             } catch {
                 input.stop()
@@ -177,7 +187,7 @@ final class AudioInput {
             }
         }
         do {
-            try tap.start { [engine] samples, rate in engine.feed(samples, hz: rate, from: .other) }
+            try tap.start { [engine] samples, rate, time in engine.feed(samples, hz: rate, from: .other, at: time) }
         } catch {
             microphone?.stop()
             throw error
