@@ -1,6 +1,6 @@
 # Sufler for macOS
 
-**English** · [Русский](README.ru.md)
+**English** · [Русский](README.ru.md) · [Website and demo](https://sufler-mac.vercel.app/)
 
 [Download v2.2.0 for Apple Silicon](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.2.0/Sufler-2.2.0.dmg) · [Release notes](https://github.com/vvvivaldy/sufler-macos/releases/tag/v2.2.0) · [Install](#install) · [Materials and LLM Wiki](#materials-and-llm-wiki) · [Build from source](#build-from-source)
 

@@ -1,6 +1,6 @@
 # Суфлёр для macOS
 
-[English](README.md) · **Русский**
+[English](README.md) · **Русский** · [Сайт и демо](https://sufler-mac.vercel.app/)
 
 [Скачать 2.2.0 для Apple Silicon](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.2.0/Sufler-2.2.0.dmg) · [Что нового](Docs/releases/2.2.0.ru.md) · [Установка](#установка-на-mac) · [Материалы](#несколько-файлов-и-поиск-по-смыслу) · [Разработчикам](#разработчикам)
 
