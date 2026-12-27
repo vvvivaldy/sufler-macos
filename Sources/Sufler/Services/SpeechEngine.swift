@@ -1,0 +1,152 @@
+import Foundation
+import CTinyASR
+
+enum SpeechEvent {
+    case level(Speaker,Double)
+    case partial(Speaker,String)
+    case phrase(Utterance)
+    case issue(String)
+}
+
+/// Carries fractional source frames across audio callbacks, including 44.1 kHz.
+struct MonoResampler {
+    var rate = 0.0
+    private var fraction = 0.0
+    private var sum = 0.0
+    mutating func process(_ input: [Float], at hz: Double) -> [Float] {
+        guard hz.isFinite, (4000...384000).contains(hz) else { return [] }
+        if rate != hz { rate = hz; sum = 0; fraction = 0 }
+        if hz == 16000 { return input }
+        var result: [Float] = []
+        let step = 16000.0 / hz
+        result.reserveCapacity(Int(Double(input.count) * step) + 1)
+        for sample in input {
+            var remaining = step
+            while remaining > 1e-10 {
+                let piece = min(remaining, 1 - fraction)
+                sum += Double(sample) * piece
+                fraction += piece
+                remaining -= piece
+                if fraction > 1 - 1e-10 {
+                    result.append(Float(sum))
+                    fraction = 0
+                    sum = 0
+                }
+            }
+        }
+        return result
+    }
+}
+
+private struct Recognized: Decodable {
+    struct Word: Decodable { let text: String; let join: Bool? }
+    var type: String
+    var words: [Word]?
+    var open: [Word]?
+    var tail: [Word]?
+    var text: String {
+        let parts = words ?? ((open ?? []) + (tail ?? []))
+        return parts.reduce(into: "") { text, w in
+            if !text.isEmpty && w.join != true { text += " " }
+            text += w.text
+        }.clean
+    }
+}
+
+private final class StreamDecoder {
+    private let session: OpaquePointer
+    let speaker: Speaker
+    private var resampler = MonoResampler()
+    private var audio = [Float]()
+    private var partial = ""
+    private let emit: (SpeechEvent) -> Void
+    private var reported = false
+
+    init(model: OpaquePointer, speaker: Speaker, vocabulary: String, emit: @escaping (SpeechEvent) -> Void) throws {
+        self.speaker = speaker
+        self.emit = emit
+        var error = [CChar](repeating: 0, count: 512)
+        guard let session = tinyasr_session_new(model, "ru", nil, 3, 1, &error, 512) else {
+            throw Issue("Ошибка распознавания: " + String(cString: error))
+        }
+        self.session = session
+        if !vocabulary.isEmpty {
+            tinyasr_session_set_context(session, nil, String(vocabulary.prefix(600)), nil, 1.1)
+        }
+    }
+
+    deinit { tinyasr_session_free(session) }
+
+    func push(_ samples: [Float], hz: Double) {
+        audio += resampler.process(samples, at: hz)
+        if audio.count < 1280 { return }
+        let rms = sqrt(audio.reduce(0.0) { $0 + Double($1 * $1) } / Double(audio.count))
+        emit(.level(speaker, min(1.0, rms * 8)))
+        audio.withUnsafeBufferPointer { decode(tinyasr_session_push(session, $0.baseAddress, $0.count)) }
+        audio.removeAll(keepingCapacity: true)
+    }
+
+    func end() {
+        if !audio.isEmpty {
+            audio.withUnsafeBufferPointer { decode(tinyasr_session_push(session, $0.baseAddress, $0.count)) }
+        }
+        decode(tinyasr_session_finish(session))
+    }
+
+    private func decode(_ raw: UnsafePointer<CChar>?) {
+        guard let raw else { return }
+        let string = String(cString: raw)
+        if string == "[]" { return }
+        do {
+            for event in try JSONDecoder().decode([Recognized].self, from: Data(string.utf8)) {
+                if event.type == "commit" && !event.text.isEmpty {
+                    emit(.phrase(Utterance(speaker: speaker, text: event.text)))
+                } else if event.type == "partial", event.text != partial {
+                    partial = event.text
+                    emit(.partial(speaker,partial))
+                }
+            }
+        } catch {
+            if !reported { emit(.issue("Не удалось разобрать фрагмент речи.")); reported = true }
+        }
+    }
+}
+
+/// All recognizer access, including shutdown, runs on one queue. One model, two independent sessions.
+final class SpeechEngine {
+    private let worker = DispatchQueue(label: "sufler.speech", qos: .userInitiated)
+    private var model: OpaquePointer?
+    private var streams: [Speaker:StreamDecoder] = [:]
+    private var stopped = false
+    init(resources: URL, microphone: Bool, vocabulary: String = "", emit: @escaping (SpeechEvent) -> Void) throws {
+        let vad = resources.appendingPathComponent("vad.onnx").path
+        let asr = resources.appendingPathComponent("ru.tzf").path
+        var error = [CChar](repeating: 0, count: 512)
+        guard let model = tinyasr_load_file(asr, vad, &error, 512) else {
+            throw Issue("Не удалось открыть встроенную модель речи. " + String(cString: error))
+        }
+        self.model = model
+        let speakers: [Speaker] = microphone ? [.other,.me] : [.other]
+        for speaker in speakers {
+            streams[speaker] = try StreamDecoder(model: model, speaker: speaker, vocabulary: vocabulary, emit: emit)
+        }
+    }
+    deinit {
+        streams.removeAll()
+        tinyasr_free(model)
+    }
+    func feed(_ samples: [Float], hz: Double, from speaker: Speaker) {
+        worker.async { [weak self] in
+            guard let self, !self.stopped else { return }
+            self.streams[speaker]?.push(samples,hz:hz)
+        }
+    }
+    func finish() {
+        worker.sync {
+            guard !stopped else { return }
+            stopped = true
+            for s in streams.values { s.end() }
+            streams.removeAll()
+        }
+    }
+}

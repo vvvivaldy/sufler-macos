@@ -1,0 +1,151 @@
+import Foundation
+
+struct Issue: LocalizedError, Equatable {
+    let message: String
+    var errorDescription: String? { message }
+    init(_ text: String) { message = text }
+}
+
+extension String {
+    var clean: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+    var compactSpaces: String { split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+    var normalized: String { lowercased().replacingOccurrences(of: "ё", with: "е") }
+}
+
+enum Scenario: String, Codable, Identifiable, CaseIterable {
+    case universal, sales, interview, study, meeting, custom
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .universal: "Любой разговор"
+        case .sales: "Продажи и переговоры"
+        case .interview: "Собеседование"
+        case .study: "Учёба и дискуссии"
+        case .meeting: "Рабочая встреча"
+        case .custom: "Свой сценарий"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .universal: "bubble.left.and.bubble.right"
+        case .sales: "chart.line.uptrend.xyaxis"
+        case .interview: "person.crop.rectangle"
+        case .study: "graduationcap"
+        case .meeting: "person.2"
+        case .custom: "pencil.line"
+        }
+    }
+    var instruction: String {
+        switch self {
+        case .universal: "Учитывай контекст. Дай прямой, конкретный ответ."
+        case .sales: "Выясни потребность, ответь на возражение. Если полезно, закончи встречным вопросом. Не обещай условий без подтверждения."
+        case .interview: "Кратко объясни подход и приведи пример. Не приписывай мне вымышленный опыт. Если нет данных обо мне, предложи гипотетический пример или план ответа."
+        case .study: "Сформулируй позицию, затем объяснение, пример или контраргумент. Не выдумывай цитаты."
+        case .meeting: "Приоритет у фактов, договорённостей и следующего шага. Не придумывай сроки, метрики, обязательства."
+        case .custom: "Учти заданный пользователем контекст разговора."
+        }
+    }
+}
+
+enum Sensitivity: String, Codable, CaseIterable, Identifiable {
+    case strict, normal, broad
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .strict: "Только явные вопросы"
+        case .normal: "Вопросы и просьбы"
+        case .broad: "Также возражения"
+        }
+    }
+}
+
+struct Preferences: Codable, Equatable {
+    var scenario = Scenario.universal
+    var brief = ""
+    var setID: UUID?
+    var microphone = true
+    var model = "gpt-6-luna"
+    var fast = false
+    var sensitivity = Sensitivity.normal
+    var overlay = OverlaySettings()
+}
+
+struct OverlaySettings: Codable, Equatable {
+    var screenID: UInt32?
+    var x: Double = 0.5
+    var y: Double = 0.04
+    var size: Double = 21
+    var width: Double = 640
+    var opacity: Double = 0.93
+    var showQuestion = true
+    var hideDelay = 30
+}
+
+struct Material: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var name: String
+    var text: String
+}
+
+struct CollectionBox: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var title: String
+    var materials: [Material] = []
+}
+
+enum Speaker: String, Codable {
+    case me, other
+    var title: String { self == .me ? "Я" : "Собеседник" }
+}
+
+struct Utterance: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var at = Date()
+    var speaker: Speaker
+    var text: String
+}
+
+struct Hint: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var at = Date()
+    var question: String
+    var body = ""
+    var sources: [String] = []
+    var problem: String?
+    var sourceLabel: String { sources.joined(separator: " · ") }
+    static let example = Hint(
+        question: "Сколько времени займёт внедрение?",
+        body: "Мы запустим пилот за пять рабочих дней.\n• В первый день подключим команду.\n• В пятницу вместе оценим результат.",
+        sources: ["План пилота.pdf"]
+    )
+}
+
+struct Meeting: Codable, Identifiable {
+    var id = UUID()
+    var started = Date()
+    var ended: Date?
+    var scenario: Scenario
+    var materials: String?
+    var transcript: [Utterance] = []
+    var hints: [Hint] = []
+    var title: String { hints.first?.question ?? transcript.first?.text ?? scenario.title }
+    var empty: Bool { transcript.isEmpty && hints.isEmpty }
+    var exported: String {
+        var lines = ["# " + scenario.title, started.formatted(date: .numeric, time: .standard)]
+        if let materials { lines.append("Материалы — " + materials) }
+        let speech = transcript.map { ($0.at, "**\($0.speaker.title)**  \($0.text)") }
+        let answers = hints.map { h in
+            (h.at, "### \(h.question)\n\n\(h.body)\n\n\(h.sourceLabel)" + (h.problem.map { "\n\n\($0)" } ?? ""))
+        }
+        for (at, text) in (speech + answers).sorted(by: { $0.0 < $1.0 }) {
+            lines.append("\(at.formatted(date: .omitted, time: .standard))  \(text)")
+        }
+        return lines.joined(separator: "\n\n")
+    }
+}
+
+struct ModelChoice: Identifiable, Hashable {
+    var id: String
+    var name: String
+    var fastTier: String?
+}

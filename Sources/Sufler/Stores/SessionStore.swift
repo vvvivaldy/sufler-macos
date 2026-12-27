@@ -1,0 +1,439 @@
+import AppKit
+import SwiftUI
+import AVFoundation
+
+enum SectionID: String, CaseIterable, Identifiable {
+    case start = "Сеанс", materials = "Материалы", panel = "Суфлёр", history = "История", connection = "Подключение"
+    var id: String { rawValue }
+    var symbol: String {
+        switch self {
+        case .start: "waveform"
+        case .materials: "folder"
+        case .panel: "rectangle.inset.filled.and.person.filled"
+        case .history: "clock.arrow.circlepath"
+        case .connection: "slider.horizontal.3"
+        }
+    }
+}
+
+enum Phase { case idle, preparing, listening, checking, finishing }
+
+@MainActor
+final class SessionStore: ObservableObject {
+    @Published var section = SectionID.start
+    @Published var prefs = Preferences() {
+        didSet {
+            if prefs != oldValue && canSavePrefs { vault.write(prefs, file:"preferences.json") }
+            if prefs.overlay != oldValue.overlay { refreshPanel() }
+        }
+    }
+    @Published var boxes: [CollectionBox] = []
+    @Published var history: [Meeting] = []
+    @Published var meeting: Meeting?
+    @Published var phase = Phase.idle
+    @Published var models = [ModelChoice]()
+    @Published var busyConnecting = false
+    @Published var connectionError: String?
+    @Published var warning: String?
+    @Published var notice: String?
+    @Published var importing = false
+    @Published var previewing = false
+    @Published var rehearsing = false
+    @Published var current: Hint?
+    @Published var generating = false
+    @Published var firstWords: TimeInterval?
+    @Published var micPartial = ""
+    @Published var remotePartial = ""
+    @Published var micLevel = 0.0
+    @Published var remoteLevel = 0.0
+    @Published var heardRemote = false
+    @Published var heardMic = false
+    @Published var pendingLine = ""
+    @Published var preparingIndex = false
+    let vault: Vault
+    private var canSavePrefs = true
+    let client = CodexClient()
+    private var capture: AudioInput?
+    private var synthesizer: AVSpeechSynthesizer?
+    private var sequence = UUID()
+    private var gate = QuestionGate()
+    private var search = MaterialIndex()
+    private var delayed: Task<Void,Never>?
+    private var fade: Task<Void,Never>?
+    private var responding: Task<Void,Never>?
+    private var queue: [Utterance] = []
+    private var progressID = UUID()
+    private var activity: NSObjectProtocol?
+    private let overlay: OverlayController?
+    var onFinish: (() -> Void)?
+
+    init(vault: Vault = Vault(), present: Bool = true) {
+        self.vault = vault
+        self.overlay = present ? OverlayController() : nil
+        vault.report = { [weak self] text in DispatchQueue.main.async { self?.notice = text } }
+        overlay?.onClose = { [weak self] in self?.hidePreview() }
+        overlay?.onDrag = { [weak self] screen, x, y in
+            guard let self else { return }
+            var p = self.prefs.overlay
+            p.screenID = screen
+            p.x = x
+            p.y = y
+            self.prefs.overlay = p
+        }
+        client.onDisconnect = { [weak self] message in
+            self?.models = []
+            self?.connectionError = message
+        }
+        do {
+            if let stored = try vault.read(Preferences.self,file:"preferences.json") { prefs = stored }
+        } catch {
+            canSavePrefs = false
+            notice = "Не удалось прочитать настройки. Исходный файл сохранён. Изменения действуют до выхода."
+        }
+        do {
+            boxes = try vault.readMany(CollectionBox.self,folder:"Materials").sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+            history = try vault.readMany(Meeting.self,folder:"Meetings").sorted { $0.started > $1.started }
+            if prefs.setID != nil && selected == nil { prefs.setID = nil }
+        } catch { notice = "Не удалось открыть хранилище. \(error.localizedDescription)" }
+    }
+
+    var selected: CollectionBox? { boxes.first { $0.id == prefs.setID } }
+    var selectedModel: ModelChoice? { models.first { $0.id == prefs.model } }
+    var active: Bool { phase != .idle }
+    var locked: Bool { active || rehearsing || importing || preparingIndex }
+    var connected: Bool { selectedModel != nil && connectionError == nil }
+    var watching: Bool { active || rehearsing || previewing }
+
+    func connect(force: Bool = false) async {
+        guard !busyConnecting else { return }
+        busyConnecting = true
+        connectionError = nil
+        defer { busyConnecting = false }
+        if force { client.close(); models = [] }
+        do {
+            let list = try await client.connect()
+            models = list
+            if selectedModel == nil {
+                let fallbacks = ["gpt-6-luna","gpt-6.2-sol","gpt-5.6-luna","gpt-5.4-mini"]
+                prefs.model = fallbacks.first(where: { key in list.contains { $0.id == key } }) ?? list[0].id
+            }
+            if selectedModel?.fastTier == nil { prefs.fast = false }
+        } catch { models = []; connectionError = error.localizedDescription }
+    }
+
+    func addCollection(_ title: String) {
+        let box = CollectionBox(title: String(title.clean.prefix(120)))
+        guard !box.title.isEmpty else { return }
+        boxes.append(box)
+        vault.write(box,file:box.path)
+        prefs.setID = box.id
+    }
+
+    func updateCollection(_ id: UUID, change: (inout CollectionBox) -> Void) {
+        guard let i = boxes.firstIndex(where:{ $0.id == id }) else { return }
+        change(&boxes[i])
+        vault.write(boxes[i],file:boxes[i].path)
+    }
+
+    func importFiles(_ urls: [URL], into id: UUID) {
+        guard !importing, !urls.isEmpty else { return }
+        importing = true
+        Task {
+            let output = await Task.detached(priority:.userInitiated) { () -> ([Material],[String]) in
+                var files: [Material] = [], errors: [String] = []
+                for url in urls {
+                    do { files.append(try DocumentReader.read(url)) }
+                    catch { errors.append(url.lastPathComponent + " — " + error.localizedDescription) }
+                }
+                return (files,errors)
+            }.value
+            updateCollection(id) { box in
+                for file in output.0 where !box.materials.contains(where: { $0.name == file.name && $0.text == file.text }) {
+                    box.materials.append(file)
+                }
+            }
+            importing = false
+            if !output.1.isEmpty { notice = output.1.joined(separator:"\n") }
+        }
+    }
+
+    func removeCollection(_ box: CollectionBox) {
+        do {
+            try vault.delete(box.path)
+            boxes.removeAll { $0.id == box.id }
+            if prefs.setID == box.id { prefs.setID = nil }
+        } catch { notice = error.localizedDescription }
+    }
+
+    func removeMeeting(_ call: Meeting) {
+        do {
+            try vault.delete(call.path)
+            history.removeAll { $0.id == call.id }
+        } catch { notice = error.localizedDescription }
+    }
+
+    func togglePreview() {
+        if previewing || rehearsing { hidePreview() }
+        else if !active { previewing = true; refreshPanel() }
+    }
+
+    func hidePreview() {
+        guard !active else { return }
+        if rehearsing { cancelAnswer() }
+        rehearsing = false
+        previewing = false
+        overlay?.hide()
+    }
+
+    func refreshPanel() {
+        guard let overlay else { return }
+        if phase == .listening || rehearsing {
+            overlay.show(settings:prefs.overlay, hint:current, progress:generating, preview:rehearsing, fallback:warning)
+        } else if previewing {
+            overlay.show(settings:prefs.overlay, hint:.example, progress:false, preview:true, fallback:nil)
+        } else { overlay.hide() }
+    }
+
+    func prepareIndex() async {
+        let files = selected?.materials ?? []
+        preparingIndex = true
+        search = await Task.detached(priority:.userInitiated) { MaterialIndex(files) }.value
+        preparingIndex = false
+    }
+
+    private func reset() {
+        hidePreview()
+        sequence = UUID()
+        gate = QuestionGate()
+        current = nil
+        warning = nil
+        firstWords = nil
+        micLevel = 0; remoteLevel = 0
+        remotePartial = ""; micPartial = ""
+        heardMic = false; heardRemote = false
+        pendingLine = ""
+    }
+
+    func start(test: Bool = false) {
+        guard !locked else { return }
+        reset()
+        phase = .preparing
+        section = .start
+        let seq = sequence
+        Task {
+            var useMic = prefs.microphone
+            if useMic {
+                let status = AVCaptureDevice.authorizationStatus(for:.audio)
+                useMic = status == .notDetermined ? await AVCaptureDevice.requestAccess(for:.audio) : status == .authorized
+                if !useMic { warning = "Разрешите микрофон в настройках macOS. Пока слышен только собеседник." }
+            }
+            if !test { await prepareIndex() }
+            let vocabulary = ([selected?.title ?? ""] + (selected?.materials.map(\.name) ?? []) + [prefs.brief]).joined(separator:" ")
+            let emit: (SpeechEvent) -> Void = { [weak self] event in
+                DispatchQueue.main.async { if self?.sequence == seq { self?.receive(event) } }
+            }
+            do {
+                let mic = useMic
+                let audio = try await Task.detached(priority:.userInitiated) {
+                    try AudioInput(mic:mic,vocabulary:vocabulary,emit:emit)
+                }.value
+                capture = audio
+                if test { phase = .checking }
+                else { beginMeeting() }
+                activity = ProcessInfo.processInfo.beginActivity(options:[.userInitiatedAllowingIdleSystemSleep], reason:"Распознавание разговора")
+            } catch {
+                phase = .idle
+                notice = error.localizedDescription
+                sequence = UUID()
+            }
+            if onFinish != nil { if active { stop() } else { finishQuit() } }
+        }
+    }
+
+    func beginMeeting() {
+        meeting = Meeting(scenario:prefs.scenario,materials:selected?.title)
+        phase = .listening
+        refreshPanel()
+    }
+
+    func testSignal() {
+        guard phase == .checking else { return }
+        if synthesizer == nil { synthesizer = AVSpeechSynthesizer() }
+        synthesizer?.stopSpeaking(at:.immediate)
+        let sample = AVSpeechUtterance(string:"Тест звука. Сколько времени займёт подключение команды?")
+        sample.voice = AVSpeechSynthesisVoice(language:"ru-RU")
+        sample.volume = 0.55
+        synthesizer?.speak(sample)
+    }
+
+    func stop() {
+        guard phase == .listening || phase == .checking else { return }
+        phase = .finishing
+        synthesizer?.stopSpeaking(at:.immediate)
+        synthesizer = nil
+        delayed?.cancel()
+        fade?.cancel()
+        cancelAnswer()
+        queue = []
+        overlay?.hide()
+        let audio = capture
+        capture = nil
+        Task {
+            await Task.detached(priority:.userInitiated) { audio?.stop() }.value
+            // Flush main-queue callbacks that the decoder submitted while finishing.
+            await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
+            if let call = meeting, !call.empty {
+                var final = call
+                final.ended = Date()
+                vault.write(final,file:final.path)
+                history.insert(final,at:0)
+            }
+            if let activity { ProcessInfo.processInfo.endActivity(activity); self.activity = nil }
+            meeting = nil
+            search = MaterialIndex()
+            phase = .idle
+            reset()
+            if onFinish != nil { finishQuit() }
+        }
+    }
+
+    func finishQuit() {
+        cancelAnswer()
+        client.close()
+        vault.drain()
+        let reply = onFinish
+        onFinish = nil
+        reply?()
+    }
+
+    func receive(_ event: SpeechEvent) {
+        switch event {
+        case .level(let who, let value):
+            if who == .me { micLevel = value; if value > 0.012 { heardMic = true } }
+            else { remoteLevel = value; if value > 0.012 { heardRemote = true } }
+        case .partial(let who,let text):
+            if who == .me { micPartial = text } else { remotePartial = text }
+        case .issue(let message): warning = message; refreshPanel()
+        case .phrase(let line):
+            if phase == .checking || (phase == .preparing && meeting == nil) {
+                pendingLine = line.speaker.title + " · " + line.text
+                return
+            }
+            guard meeting != nil else { return }
+            if line.speaker == .me, QuestionGate.echo(line.text,previous:meeting?.transcript ?? [],at:line.at) { return }
+            meeting?.transcript.append(line)
+            persist()
+            if phase == .listening && gate.accept(line,mode:prefs.sensitivity) { enqueue(line) }
+        }
+    }
+
+    private func persist() {
+        guard let call = meeting, !call.empty else { return }
+        vault.write(call,file:call.path)
+    }
+
+    private func enqueue(_ line: Utterance) {
+        if let prev = queue.last, line.at.timeIntervalSince(prev.at) < 1.6 {
+            queue[queue.count-1].text += " " + line.text
+        } else { queue.append(line) }
+        if !generating {
+            delayed?.cancel()
+            delayed = Task {
+                try? await Task.sleep(nanoseconds:140_000_000)
+                if !Task.isCancelled { next() }
+            }
+        }
+    }
+
+    func rehearse(_ question: String) {
+        guard !locked, !question.clean.isEmpty else { return }
+        reset()
+        rehearsing = true
+        let seq = sequence
+        Task {
+            await prepareIndex()
+            guard rehearsing, sequence == seq else { return }
+            queue = [Utterance(speaker:.other,text:question.clean)]
+            next()
+        }
+    }
+
+    private func next() {
+        guard !generating, (phase == .listening || rehearsing), !queue.isEmpty else { return }
+        fade?.cancel()
+        var line = queue.removeFirst()
+        if queue.count > 1 {
+            line.text = ([line.text] + queue.map(\.text)).joined(separator:" ")
+            queue = []
+        }
+        let context = (meeting?.transcript ?? []).suffix(18).filter { $0.id != line.id }
+        let passages = search.search(line.text,context:context.suffix(3).map(\.text).joined(separator:" "))
+        let prompt = Prompt(question:line.text,context:context,passages:passages,prefs:prefs)
+        var hint = Hint(question:line.text)
+        if let hit = passages.first, hit.relevant {
+            let compact = hit.text.compactSpaces
+            hint.body = String(compact.prefix(210)) + (compact.count > 210 ? "…" : "")
+            hint.sources = ["Фрагмент · " + hit.source]
+        }
+        let original = hint
+        current = hint
+        firstWords = nil
+        generating = true
+        progressID = hint.id
+        refreshPanel()
+        let model = prefs.model, fast = prefs.fast
+        let started = Date()
+        responding = Task {
+            var skip = false
+            do {
+                let raw = try await client.respond(prompt,model:model,fast:fast) { [weak self] part in
+                    guard let self, self.progressID == original.id, let (text,sources) = prompt.parse(part) else { return }
+                    if self.firstWords == nil { self.firstWords = Date().timeIntervalSince(started) }
+                    self.current?.body = text
+                    self.current?.sources = sources
+                    self.refreshPanel()
+                }
+                guard progressID == original.id else { return }
+                if let (text,sources) = prompt.parse(raw,final:true) {
+                    current?.body = text
+                    current?.sources = sources
+                } else {
+                    skip = true
+                    current = rehearsing ? Hint(question:line.text, body:"Модель не нашла вопроса. Попробуйте другую формулировку.") : nil
+                }
+            } catch {
+                guard progressID == original.id, !Task.isCancelled else { return }
+                if current?.body.isEmpty != false { current?.body = "Не удалось получить подсказку." }
+                current?.problem = error.localizedDescription
+            }
+            generating = false
+            if !skip, let final = current, meeting != nil {
+                meeting?.hints.append(final)
+                persist()
+            }
+            refreshPanel()
+            responding = nil
+            if !queue.isEmpty { next() }
+            else if phase == .listening, prefs.overlay.hideDelay > 0 {
+                fade = Task {
+                    try? await Task.sleep(nanoseconds:UInt64(max(1,prefs.overlay.hideDelay))*1_000_000_000)
+                    if !Task.isCancelled { current = nil; refreshPanel() }
+                }
+            }
+        }
+    }
+
+    private func cancelAnswer() {
+        progressID = UUID()
+        delayed?.cancel()
+        responding?.cancel()
+        responding = nil
+        client.cancel()
+        if generating, var hint = current, !hint.body.isEmpty, meeting != nil {
+            hint.problem = "Сеанс остановлен до завершения ответа."
+            meeting?.hints.append(hint)
+        }
+        generating = false
+        queue = []
+    }
+}

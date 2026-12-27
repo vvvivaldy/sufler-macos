@@ -1,0 +1,14 @@
+.build/
+.vendor/
+.swiftpm/
+dist/
+.DS_Store
+*.xcuserstate
+.env*
+*.log
+*.aiff
+*.wav
+*.tzf
+*.onnx
+*.dmg
+*.zip
