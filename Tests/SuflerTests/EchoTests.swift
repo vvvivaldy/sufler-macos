@@ -85,6 +85,17 @@ final class EchoTests: XCTestCase {
         return output
     }
 
+    func testLoudNonlinearEcho() throws {
+        // Approximate speaker limiting and changing acoustic gain at a 39 ms delay.
+        let reference = try [Float](repeating: 0, count: 4000) + voice("remote") + [Float](repeating: 0, count: 26000)
+        let mic = room(reference, delay: 625).enumerated().map { i, sample in
+            tanh(sample * Float((i / 3200).isMultiple(of: 2) ? 2.45 : 1.65))
+        }
+        let lines = try recognize(reference, mic)
+        XCTAssertTrue(lines[.other]?.contains("команды") == true)
+        XCTAssertTrue(lines[.me, default: ""].isEmpty)
+    }
+
     func testRealisticCallbacks() throws {
         let reference = try [Float](repeating: 0, count: 4000) + voice("remote") + [Float](repeating: 0, count: 26000)
         let mic = room(reference, delay: 208)
@@ -136,7 +147,7 @@ final class EchoTests: XCTestCase {
         let both = try recognize(reference, voices)
         print("Double talk", both)
         XCTAssertTrue(both[.other]?.contains("команды") == true)
-        XCTAssertTrue(both[.me]?.normalized.contains("договор") == true)
+        XCTAssertTrue(both[.me]?.normalized.contains("отправил договор в пятницу") == true)
         XCTAssertFalse(both[.me, default: ""].contains("команды"))
     }
 }
