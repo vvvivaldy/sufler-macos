@@ -70,6 +70,8 @@ struct ConnectionView: View {
                     )
                     Divider()
                     HStack {
+                        Button("Разрешения") { store.checkPermissions() }
+                            .disabled(store.locked || store.busyConnecting)
                         Button("Системное аудио") { privacy("Privacy_ScreenCapture") }
                         Button("Микрофон") { privacy("Privacy_Microphone") }
                         Spacer()
@@ -85,7 +87,7 @@ struct ConnectionView: View {
                 HStack {
                     Button("Открыть папку данных") { NSWorkspace.shared.open(store.vault.root) }.buttonStyle(.link)
                     Spacer()
-                    Text("Суфлёр 1.3.0  ·  GPLv3+").foregroundStyle(.secondary)
+                    Text("Суфлёр 1.4.0  ·  GPLv3+").foregroundStyle(.secondary)
                 }.font(.caption)
             }.page()
         }

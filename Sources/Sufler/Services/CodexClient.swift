@@ -28,6 +28,28 @@ final class CodexClient {
         return paths.first { FileManager.default.isExecutableFile(atPath: $0) }.map(URL.init(fileURLWithPath:))
     }
 
+    // Codex can enumerate mounted volumes even with tools disabled. Apply the
+    // restriction to the subprocess only, before it executes any startup code.
+    static let launcher = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
+    static func restrictedArguments(_ binary: URL, home: URL) throws -> [String] {
+        // Foundation can shorten /private/var to /var. Seatbelt uses the physical path.
+        guard let physical = realpath(home.path, nil) else {
+            throw Issue("Не удалось определить путь к домашней папке.")
+        }
+        defer { free(physical) }
+        let policy = """
+            (version 1)
+            (allow default)
+            (deny file-read* file-write*
+                (subpath "/Volumes")
+                (subpath "/System/Volumes/Data/Volumes")
+                (subpath (string-append (param "USER_HOME") "/Desktop"))
+                (subpath (string-append (param "USER_HOME") "/Documents"))
+                (subpath (string-append (param "USER_HOME") "/Downloads")))
+            """
+        return ["-D", "USER_HOME=" + String(cString: physical), "-p", policy, binary.path]
+    }
+
     private func start() throws {
         guard let binary = Self.locate() else {
             throw Issue("Codex не найден. Установите Codex CLI и выполните codex login через ChatGPT.")
@@ -36,9 +58,10 @@ final class CodexClient {
         let input = Pipe()
         let output = Pipe()
         let fm = FileManager.default
+        let restricted = try Self.restrictedArguments(binary, home: fm.homeDirectoryForCurrentUser)
         let dir = fm.temporaryDirectory.appendingPathComponent("Sufler-" + UUID().uuidString)
         try fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        proc.executableURL = binary
+        proc.executableURL = Self.launcher
         proc.currentDirectoryURL = dir
         var args = ["app-server", "--stdio"]
         for flag in ["apps", "hooks", "plugins", "shell_tool", "unified_exec", "memories", "multi_agent", "js_repl"] {
@@ -61,7 +84,7 @@ final class CodexClient {
                 }
             }
         }
-        proc.arguments = args
+        proc.arguments = restricted + args
         let allowed: Set<String> = [
             "HOME", "USER", "PATH", "TMPDIR", "LANG", "LC_ALL", "LOGNAME", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
             "SSL_CERT_FILE",
@@ -218,7 +241,7 @@ final class CodexClient {
         if server?.isRunning == true, !models.isEmpty { return models }
         let task = Task { () throws -> [ModelChoice] in
             try start()
-            _ = try await call("initialize", ["clientInfo": ["name": "sufler", "title": "Sufler", "version": "1.3.0"]])
+            _ = try await call("initialize", ["clientInfo": ["name": "sufler", "title": "Sufler", "version": "1.4.0"]])
             try send(["method": "initialized", "params": Object()])
             try await verifyAccount()
             let result = try await call("model/list", [:])
@@ -263,6 +286,15 @@ final class CodexClient {
                 let id = try await self.createThread(model: model)
                 self.prepared = (model, id, Date())
             } catch { /* A regular request can reconnect and retry. */  }
+        }
+    }
+
+    func preflight(model: String) async throws {
+        await preparing?.value
+        prepareTurn(model: model)
+        await preparing?.value
+        guard prepared?.model == model else {
+            throw Issue("Не удалось подготовить Codex. Проверьте подключение и повторите проверку.")
         }
     }
 

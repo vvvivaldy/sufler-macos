@@ -41,6 +41,8 @@ final class SessionStore: ObservableObject {
     @Published var warning: String?
     @Published var notice: String?
     @Published var importing = false
+    @Published var showingPermissions = false
+    private var launched = false
     @Published var previewing = false
     @Published var rehearsing = false
     @Published var current: Hint?
@@ -106,9 +108,26 @@ final class SessionStore: ObservableObject {
     var selected: CollectionBox? { boxes.first { $0.id == prefs.setID } }
     var selectedModel: ModelChoice? { models.first { $0.id == prefs.model } }
     var active: Bool { phase != .idle }
-    var locked: Bool { active || rehearsing || importing || preparingIndex }
+    var locked: Bool { active || rehearsing || importing || preparingIndex || showingPermissions }
     var connected: Bool { selectedModel != nil && connectionError == nil }
     var watching: Bool { active || rehearsing || previewing }
+
+    func launch() async {
+        guard !launched else { return }
+        launched = true
+        if AccessSetup.requiresCheck(microphone: prefs.microphone) {
+            showingPermissions = true
+        } else {
+            await connect()
+            if connected { client.prepareTurn(model: prefs.model) }
+        }
+    }
+
+    func checkPermissions() {
+        guard !locked, !busyConnecting else { return }
+        hidePreview()
+        showingPermissions = true
+    }
 
     func connect(force: Bool = false) async {
         guard !busyConnecting else { return }
@@ -248,17 +267,18 @@ final class SessionStore: ObservableObject {
 
     func start(test: Bool = false) {
         guard !locked else { return }
+        if AccessSetup.needsMicrophoneRequest(prefs.microphone) {
+            checkPermissions()
+            return
+        }
         reset()
         phase = .preparing
         section = .start
         let seq = sequence
         Task {
-            var useMic = prefs.microphone
-            if useMic {
-                let status = AVCaptureDevice.authorizationStatus(for: .audio)
-                useMic =
-                    status == .notDetermined ? await AVCaptureDevice.requestAccess(for: .audio) : status == .authorized
-                if !useMic { warning = "Разрешите микрофон в настройках macOS. Пока слышен только собеседник." }
+            let useMic = prefs.microphone && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+            if prefs.microphone && !useMic {
+                warning = "Разрешите микрофон в настройках macOS. Пока слышен только собеседник."
             }
             if !test { await prepareIndex() }
             let vocabulary = ([selected?.title ?? ""] + (selected?.materials.map(\.name) ?? []) + [prefs.brief]).joined(

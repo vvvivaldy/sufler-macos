@@ -110,6 +110,9 @@ struct SessionView: View {
             HStack(spacing: 18) {
                 Toggle("Учитывать мой микрофон", isOn: $store.prefs.microphone).help(
                     "Микрофон Суфлёра работает даже при выключенном микрофоне в приложении звонка.")
+                    .onChange(of: store.prefs.microphone) { _, enabled in
+                        if AccessSetup.needsMicrophoneRequest(enabled) { store.checkPermissions() }
+                    }
                 Spacer()
                 Toggle(isOn: $store.prefs.fast) { Label("Fast", systemImage: "bolt.fill") }
                     .disabled(store.selectedModel?.fastTier == nil)

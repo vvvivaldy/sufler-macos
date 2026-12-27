@@ -20,6 +20,20 @@ final class Vault {
         return url
     }
 
+    func checkStorage() throws {
+        try queue.sync {
+            for path in ["", "Materials", "Meetings"] {
+                let probe = try folder(path).appendingPathComponent(".check-" + UUID().uuidString)
+                let bytes = Data("Sufler".utf8)
+                try bytes.write(to: probe, options: .withoutOverwriting)
+                defer { try? fm.removeItem(at: probe) }
+                guard try Data(contentsOf: probe) == bytes else {
+                    throw Issue("Не удалось прочитать данные Суфлёра.")
+                }
+            }
+        }
+    }
+
     func read<T: Decodable>(_ type: T.Type, file: String) throws -> T? {
         let url = root.appendingPathComponent(file)
         guard fm.fileExists(atPath: url.path) else { return nil }

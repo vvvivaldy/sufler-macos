@@ -11,7 +11,7 @@ struct SuflerApp: App {
             ContentView(store: store)
                 .task {
                     delegate.store = store
-                    if !store.connected { await store.connect() }
+                    await store.launch()
                 }
                 .onReceive(
                     NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
@@ -82,6 +82,7 @@ struct SessionActions: View {
             Button("Начать сеанс") { store.start() }
                 .disabled(store.locked || (!store.connected && store.selected?.materials.isEmpty != false))
             Button(store.watching ? "Скрыть окно" : "Предпросмотр") { store.togglePreview() }
+                .disabled(store.showingPermissions)
         }
     }
 }

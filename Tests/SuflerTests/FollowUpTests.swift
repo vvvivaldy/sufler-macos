@@ -86,6 +86,7 @@ extension FollowUpTests {
         if let model = env["SUFLER_TEST_MODEL"] { store.prefs.model = model }
         await store.connect()
         XCTAssertTrue(store.connected)
+        try await store.client.preflight(model: store.prefs.model)
         store.addCollection("Учебный пример")
         let id = try XCTUnwrap(store.prefs.setID)
         store.updateCollection(id) {

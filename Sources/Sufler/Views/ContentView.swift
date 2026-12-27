@@ -21,6 +21,9 @@ struct ContentView: View {
         .tint(Color.pine)
         .frame(minWidth: 875, minHeight: 605)
         .ignoresSafeArea(.container, edges: .top)
+        .sheet(isPresented: $store.showingPermissions) {
+            PermissionsView(store: store).interactiveDismissDisabled()
+        }
         .alert("Суфлёр", isPresented: Binding(get: { store.notice != nil }, set: { if !$0 { store.notice = nil } })) {
             Button("Закрыть") { store.notice = nil }
         } message: {

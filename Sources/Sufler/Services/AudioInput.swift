@@ -9,7 +9,15 @@ final class PlaybackTap {
     private var io: AudioDeviceIOProcID?
     private let queue = DispatchQueue(label: "sufler.playback", qos: .userInteractive)
 
-    func start(onSamples: @escaping ([Float], Double, Double) -> Void) throws {
+    // Core Audio requests permission on the first start of the aggregate
+    // device. Do not dereference audio buffers during the permission check.
+    static func requestAccess() throws {
+        let probe = PlaybackTap()
+        defer { probe.stop() }
+        try probe.start(onSamples: nil)
+    }
+
+    func start(onSamples: (([Float], Double, Double) -> Void)?) throws {
         let description = CATapDescription(monoGlobalTapButExcludeProcesses: [])
         description.uuid = UUID()
         description.name = "Суфлёр · звук приложений"
@@ -47,6 +55,7 @@ final class PlaybackTap {
             }
             let rate = hz
             let status = AudioDeviceCreateIOProcIDWithBlock(&io, aggregate, queue) { _, input, inputTime, _, _ in
+                guard let onSamples else { return }
                 let list = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
                 guard let first = list.first, let data = first.mData else { return }
                 let channels = max(1, Int(first.mNumberChannels))
