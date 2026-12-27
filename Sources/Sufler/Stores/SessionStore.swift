@@ -577,7 +577,10 @@ final class SessionStore: ObservableObject {
         if !generating {
             delayed?.cancel()
             delayed = Task {
-                try? await Task.sleep(nanoseconds: input.explicit ? 40_000_000 : 140_000_000)
+                // A new fragment must not delay an already queued question.
+                if self.queue.first?.canStartImmediately == false {
+                    try? await Task.sleep(nanoseconds: 140_000_000)
+                }
                 if !Task.isCancelled { next() }
             }
         }

@@ -300,6 +300,11 @@ struct SpeechLine: View {
             Text(line.speaker.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(
                 line.speaker == .me ? .secondary : Color.sea)
             Text(line.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            if let original = line.originalText {
+                Image(systemName: "text.badge.checkmark").foregroundStyle(.secondary)
+                    .help("Распознано до исправления окончания — «\(original)»")
+                    .accessibilityLabel("До исправления окончания — \(original)")
+            }
         }
     }
 }

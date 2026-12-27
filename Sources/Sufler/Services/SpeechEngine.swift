@@ -65,12 +65,15 @@ private final class StreamDecoder {
     private var session: OpaquePointer
     private let model: OpaquePointer
     private let vocabulary: String
+    private var meterSamples = 0
+    private var meterEnergy = 0.0
     private var trailingSilence = 0
     private var pauseDetected = false
     private var lastPacket = ProcessInfo.processInfo.systemUptime
     let speaker: Speaker
     private var audio = [Float]()
     private var partial = ""
+    private var hypotheses = [String]()
     private let emit: (SpeechEvent) -> Void
     private var reported = false
 
@@ -95,17 +98,24 @@ private final class StreamDecoder {
         guard !samples.isEmpty else { return }
         lastPacket = ProcessInfo.processInfo.systemUptime
         audio += samples
-        if audio.count < 1280 { return }
-        let rms = sqrt(audio.reduce(0.0) { $0 + Double($1 * $1) } / Double(audio.count))
+        // Pass 20 ms frames to the decoder without making the UI refresh
+        // four times as often. Preserve the original energy and VAD checks.
+        if audio.count < 320 { return }
+        meterSamples += audio.count
+        meterEnergy += audio.reduce(0.0) { $0 + Double($1 * $1) }
+        audio.withUnsafeBufferPointer { decode(tinyasr_session_push(session, $0.baseAddress, $0.count)) }
+        audio.removeAll(keepingCapacity: true)
+        guard meterSamples >= 1280 else { return }
+        let rms = sqrt(meterEnergy / Double(meterSamples))
         emit(.level(speaker, min(1.0, rms * 8)))
         if rms < 0.0015 {
-            trailingSilence += audio.count
+            trailingSilence += meterSamples
         } else {
             trailingSilence = 0
             pauseDetected = false
         }
-        audio.withUnsafeBufferPointer { decode(tinyasr_session_push(session, $0.baseAddress, $0.count)) }
-        audio.removeAll(keepingCapacity: true)
+        meterSamples = 0
+        meterEnergy = 0
         // The ASR can wait three seconds for a low-confidence turn. Finalize
         // earlier only when both the VAD and the energy agree on a pause.
         if pauseDetected, trailingSilence >= 10400,
@@ -127,10 +137,13 @@ private final class StreamDecoder {
         end()
         tinyasr_session_free(session)
         session = next
+        meterSamples = 0
+        meterEnergy = 0
         trailingSilence = 0
         pauseDetected = false
         audio.removeAll(keepingCapacity: true)
         partial = ""
+        hypotheses.removeAll()
         emit(.partial(speaker, ""))
     }
 
@@ -150,9 +163,18 @@ private final class StreamDecoder {
                 if event.type == "eou" { pauseDetected = true }
                 if event.type == "commit" && !event.text.isEmpty {
                     pauseDetected = false
-                    emit(.phrase(Utterance(speaker: speaker, text: event.text)))
+                    let raw = event.text
+                    let text = SpeechEndings.repair(raw, hypotheses: hypotheses)
+                    hypotheses.removeAll(keepingCapacity: true)
+                    emit(.phrase(Utterance(speaker: speaker, text: text, originalText: raw == text ? nil : raw)))
                 } else if event.type == "partial", event.text != partial {
                     partial = event.text
+                    if partial.isEmpty {
+                        hypotheses.removeAll(keepingCapacity: true)
+                    } else {
+                        if hypotheses.count == 6 { hypotheses.removeFirst() }
+                        hypotheses.append(String(partial.suffix(100)))
+                    }
                     emit(.partial(speaker, partial))
                 }
             }
@@ -190,6 +212,9 @@ final class SpeechEngine {
         guard let model = tinyasr_load_file(asr, vad, &error, 512) else {
             throw Issue("Не удалось открыть встроенную модель речи. " + String(cString: error))
         }
+        // Share one extra worker between both channels. The same full
+        // context beam runs, with no change to recognition settings.
+        tinyasr_set_threads(model, 2)
         self.model = model
         try openDecoders()
         let timer = DispatchSource.makeTimerSource(queue: worker)

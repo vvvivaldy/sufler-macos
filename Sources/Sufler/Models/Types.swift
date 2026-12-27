@@ -121,6 +121,7 @@ struct Utterance: Identifiable, Codable, Equatable {
     var at = Date()
     var speaker: Speaker
     var text: String
+    var originalText: String?
 }
 
 struct Hint: Identifiable, Codable, Equatable {

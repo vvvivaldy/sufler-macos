@@ -58,6 +58,11 @@ struct CallInput {
     var origin: QuestionOrigin = .remote
     var screen: ScreenEvidence?
     var explicit: Bool { origin != .remote || line.text.contains("?") || screen?.selection != nil }
+    // ASR may end a complete spoken question with a period or exclamation
+    // mark. Bypass only the wait, never the model's decision to answer.
+    var canStartImmediately: Bool {
+        explicit || (line.text.last.map { ".!".contains($0) } == true && QuestionGate.detect(line.text))
+    }
     // Keep the user's fast model for text and simple charts. Use Astra for
     // comparing visuals or reading mathematical notation when available.
     func model(preferred: String, choices: [ModelChoice]) -> String {
@@ -121,23 +126,70 @@ struct ScreenPage {
         return command.firstMatch(in: cleaned, range: NSRange(cleaned.startIndex..., in: cleaned)) != nil
     }
 
+    // Vision returns physical rows. Build the same logical questions for
+    // display, search, deduplication and selection by number. Do this before
+    // dropping short rows: even a one-digit line can change the answer.
+    private static let option = try! NSRegularExpression(
+        pattern: #"^(?:[А-Яа-яЁёA-Za-z][.)]\s+|[•▪◦]\s*|[-–—]\s+)"#)
+    private static let label = try! NSRegularExpression(
+        pattern: #"(?i)^(?:вопрос|задача|задание|упражнение|тест)(?:\s*№?\s*\d+)?[.:]?$"#)
+
+    private static func matches(_ pattern: NSRegularExpression, _ line: String) -> Bool {
+        pattern.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil
+    }
+
+    private static func startsTask(_ row: String) -> Bool {
+        let start = String(row.prefix(100)).normalized
+        return matches(task, start) || ["кто", "что", "как", "где", "когда", "чем", "зачем"].contains(start)
+            || QuestionGate.detect(start.replacingOccurrences(of: "?", with: ""))
+    }
+
+    private var paragraphs: [String] {
+        var result: [String] = []
+        for line in lines where !line.isEmpty {
+            guard let prior = result.last, let end = prior.last,
+                  !".!?;:…".contains(end), !Self.matches(Self.label, prior),
+                  !Self.matches(Self.enumeration, line), !Self.matches(Self.option, line),
+                  !Self.matches(Self.label, line) else {
+                result.append(line)
+                continue
+            }
+            let continuation = line.first?.isLowercase == true || line.first?.isNumber == true
+            let openTask = Self.startsTask(prior) || Self.matches(Self.enumeration, prior)
+            let newTask = (!openTask || line.first?.isUppercase == true) && Self.startsTask(line)
+            if !newTask && (openTask || continuation) {
+                result[result.count - 1] += " " + line
+            } else {
+                result.append(line)
+            }
+        }
+        return result
+    }
+
     struct Item: Equatable { let number: Int; var text: String }
     var list: [Item] {
+        Self.items(in: paragraphs)
+    }
+
+    private static func items(in rows: [String]) -> [Item] {
         var items: [Item] = []
-        for line in lines {
+        for (index, line) in rows.enumerated() {
             if let match = Self.enumeration.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
                let num = Range(match.range(at: 1), in: line), let title = Range(match.range(at: 2), in: line),
                let id = Int(line[num]) {
-                items.append(Item(number: id, text: String(line[title])))
-            } else if items.isEmpty {
                 // A question followed by numbered answer options is one task.
-                if line.contains("?") || line.normalized.hasPrefix("выберите") { return [] }
-            } else if !line.hasSuffix("?") || items.last?.text.hasSuffix("?") == false {
+                if items.isEmpty, rows[..<index].contains(where: {
+                    $0.contains("?") || $0.normalized.hasPrefix("выберите")
+                }) {
+                    return []
+                }
+                items.append(Item(number: id, text: String(line[title])))
+            } else if !items.isEmpty, !Self.matches(Self.option, line), items.last?.text.hasSuffix("?") == false {
                 items[items.count - 1].text += " " + line
             }
         }
         if items.count > 1 { return items }
-        let questions = lines.filter { $0.contains("?") && $0.count > 5 }
+        let questions = rows.filter { $0.contains("?") && $0.count > 3 && !Self.matches(Self.option, $0) }
         if questions.count > 1 {
             return questions.enumerated().map { Item(number: $0.offset + 1, text: $0.element) }
         }
@@ -147,25 +199,23 @@ struct ScreenPage {
     private static let task = try! NSRegularExpression(
         pattern: #"(?i)^(?:(?:вопрос|задание|задача|упражнение|тест)\b|(?:\d+[.):]\s*)?(?:определ\w+|найд\w+|найти|объясн\w+|вычисл\w+|рассчита\w+|реши\w*|постро\w+|сопостав\w+|выбер\w+|обосну\w+|докаж\w+|заполн\w+|укаж\w+|раскро\w+|дайте|сравни\w*|перечисл\w+|назови\w*|опиш\w+|сформулиру\w+|поясн\w+|проанализиру\w+|приведи\w*|каков\w*|что такое|в чем|почему|како\w+|сколько)\b)"#)
     var question: String? {
-        guard text.count >= 4, list.isEmpty else { return nil }
-        let rows = lines.filter { $0.count >= 4 && $0.contains(where: { $0.isLetter || $0.isNumber }) }
-        let named = rows.first { $0.normalized.range(of: #"^(?:вопрос|задание|задача)\b"#, options: .regularExpression) != nil }
+        guard text.count >= 4 else { return nil }
+        let parts = paragraphs
+        guard Self.items(in: parts).isEmpty else { return nil }
+        let rows = parts.filter { $0.count >= 4 && $0.contains(where: { $0.isLetter || $0.isNumber }) }
+        let named = rows.first { Self.matches(Self.label, $0) }
         let ask = rows.first { $0.contains("?") }
-        let request = rows.first {
-            let line = $0.normalized
-            return Self.task.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil
-        }
+        let request = rows.first { Self.matches(Self.task, $0.normalized) }
         guard let target = ask ?? request else {
             if let exercise = rows.first(where: { $0.hasSuffix("=") && $0.contains(where: \.isNumber) }) {
                 return exercise
             }
             return nil
         }
-        if let named, target == named, QuestionGate.words(named).count <= 2 {
-            guard let other = rows.first(where: { $0 != named }) else { return nil }
-            return String(other.prefix(300))
+        if let named, target == named, let index = rows.firstIndex(of: named) {
+            return rows.dropFirst(index + 1).first.map { String($0.prefix(1100)) }
         }
-        return String(target.prefix(300))
+        return String(target.prefix(1100))
     }
 
     static func visual(_ t: String) -> Bool {

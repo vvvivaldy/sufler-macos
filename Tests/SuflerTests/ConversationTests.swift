@@ -3,6 +3,18 @@ import XCTest
 @testable import Sufler
 
 final class ConversationTests: XCTestCase {
+    func testSpokenQuestionCanStartWithoutShowingAnUnconfirmedDraft() {
+        func input(_ text: String) -> CallInput { CallInput(line: Utterance(speaker: .other, text: text)) }
+        for question in ["Сколько ног у паука!", "Что входит в стоимость.", "Назовите основные этапы."] {
+            XCTAssertTrue(input(question).canStartImmediately)
+            XCTAssertFalse(input(question).explicit)
+        }
+        XCTAssertTrue(input("А он?").canStartImmediately)
+        XCTAssertFalse(input("Сколько стоит").canStartImmediately)
+        XCTAssertFalse(input("Когда мы начали работу, уже стемнело.").canStartImmediately)
+        XCTAssertFalse(input("А для небольшой команды.").canStartImmediately)
+    }
+
     func testHandsFreeGate() {
         var gate = QuestionGate()
         for text in [

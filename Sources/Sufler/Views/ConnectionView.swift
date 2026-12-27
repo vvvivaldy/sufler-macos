@@ -87,7 +87,7 @@ struct ConnectionView: View {
                 HStack {
                     Button("Открыть папку данных") { NSWorkspace.shared.open(store.vault.root) }.buttonStyle(.link)
                     Spacer()
-                    Text("Суфлёр 2.0.0  ·  GPLv3+").foregroundStyle(.secondary)
+                    Text("Суфлёр 2.0.1  ·  GPLv3+").foregroundStyle(.secondary)
                 }.font(.caption)
             }.page()
         }

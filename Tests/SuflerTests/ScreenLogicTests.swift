@@ -140,3 +140,40 @@ final class ScreenLogicTests: XCTestCase {
         XCTAssertEqual(next?.screen?.selection, "Укажите дату.")
     }
 }
+
+extension ScreenLogicTests {
+    func testWrappedQuestionSurvivesHistoryAndSpokenDeduplication() throws {
+        var memory = ScreenMemory()
+        let expected = "Какой океан самый большой на Земле?"
+        let page = ScreenPage(text: "Запись 02:10\nГеография\nКакой океан самый\nбольшой на Земле?\nУчастники (3)")
+        let input = try XCTUnwrap(memory.update(page))
+        XCTAssertEqual(input.line.text, expected)
+        XCTAssertNil(memory.spoken(Utterance(speaker: .other, text: expected), origin: .remote))
+        XCTAssertEqual(ScreenPage(text: "Сколько стоит\n1\nмесяц подписки?").question,
+                       "Сколько стоит 1 месяц подписки?")
+        XCTAssertEqual(ScreenPage(text: "Вопрос №2\nВ чём различие между\nматерией и сознанием?").question,
+                       "В чём различие между материей и сознанием?")
+        XCTAssertEqual(ScreenPage(text: "Объясните различие\nмежду опытом и знанием.").question,
+                       "Объясните различие между опытом и знанием.")
+        XCTAssertEqual(ScreenPage(text: "География\nкакая столица\nу Испании?").question, "какая столица у Испании?")
+        XCTAssertEqual(ScreenPage(text: "Кто\nВы?").question, "Кто Вы?")
+        XCTAssertEqual(ScreenPage(text: "Доклад окончен.\nКто\nправ?").question, "Кто прав?")
+        XCTAssertEqual(ScreenPage(text: "Что такое\nИИ?\n1. Ответ А\n2. Ответ Б").question, "Что такое ИИ?")
+        let history = Meeting(scenario: .study, hints: [Hint(question: input.line.text, body: "Тихий.")])
+        let saved = try JSONDecoder().decode(Meeting.self, from: JSONEncoder().encode(history))
+        XCTAssertTrue(saved.exported.contains(expected))
+    }
+
+    func testWrappedListItemsAndOptionsStaySeparate() throws {
+        let page = ScreenPage(text: "1. В чём\nсмысл жизни?\n2. Почему\nнебо голубое?")
+        XCTAssertNil(page.question)
+        XCTAssertEqual(page.list.map(\.text), ["В чём смысл жизни?", "Почему небо голубое?"])
+        let plain = ScreenPage(text: "Почему вода\nзамерзает?\nГде находится\nЮжный полюс?")
+        XCTAssertNil(plain.question)
+        XCTAssertEqual(plain.list.map(\.text), ["Почему вода замерзает?", "Где находится Южный полюс?"])
+        let numbered = ScreenPage(text: "1. Какая из планет\nближе к Солнцу?\nА) Венера\nБ) Меркурий")
+        XCTAssertEqual(numbered.question, "1. Какая из планет ближе к Солнцу?")
+        XCTAssertEqual(ScreenPage(text: "Задание 3\nНазовите автора этой книги").question, "Назовите автора этой книги")
+        XCTAssertNil(ScreenPage(text: "Тема лекции\nИстория развития\nкомпании").question)
+    }
+}

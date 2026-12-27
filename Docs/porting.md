@@ -4,8 +4,8 @@
 
 ## Что переиспользовать
 
-- В [Types.swift](../Sources/Sufler/Models/Types.swift) описаны настройки, подборки и история. Идентификаторы объектов — UUID. Swift JSONEncoder по умолчанию хранит Date как секунды с 1 января 2001 года UTC. Поле origin у подсказки появилось в 2.0, у старых записей оно отсутствует.
-- [Conversation](../Sources/Sufler/Services/Conversation.swift), [ReplyContext](../Sources/Sufler/Services/ReplyContext.swift) и [MaterialIndex](../Sources/Sufler/Services/MaterialIndex.swift) отвечают за отбор реплик, локальный поиск и формат ответа. Маркер [skip] пропускает реплику. Для обычного ответа используется один запрос с данными беседы.
+- В [Types.swift](../Sources/Sufler/Models/Types.swift) описаны настройки, подборки и история. Идентификаторы объектов — UUID. Swift JSONEncoder по умолчанию хранит Date как секунды с 1 января 2001 года UTC. Поле `origin` у подсказки появилось в 2.0. Начиная с 2.0.1 у исправленной реплики есть необязательное поле `originalText`. [SpeechEndings](../Sources/Sufler/Services/SpeechEndings.swift) использует локализованный на русский язык перечень стран и промежуточные гипотезы распознавания. Исходный текст остаётся на устройстве.
+- [Conversation](../Sources/Sufler/Services/Conversation.swift), [ReplyContext](../Sources/Sufler/Services/ReplyContext.swift) и [MaterialIndex](../Sources/Sufler/Services/MaterialIndex.swift) отвечают за отбор реплик, локальный поиск и формат ответа. Маркер [skip] пропускает реплику. Для обычного ответа используется один запрос. Сначала передаётся объект «Контекст» с историей, затем «Сейчас» с поводом и новой репликой. Это правило действует и при возврате звука из паузы.
 - [CallInput](../Sources/Sufler/Models/CallInput.swift) и [ScreenMemory](../Sources/Sufler/Services/ScreenMemory.swift) отделяют вопрос с экрана от речи. Передавайте в этот слой распознанные строки с сохранённой нумерацией. Изображения не входят в Meeting.
 - [SessionStore](../Sources/Sufler/Stores/SessionStore.swift) связывает источники реплик и управляет паузой, очередью, историей и лентой. [ReadingFeed](../Sources/Sufler/Models/ReadingFeed.swift) отделяет скорость чтения от скорости генерации.
 

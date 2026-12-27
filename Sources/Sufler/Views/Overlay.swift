@@ -87,7 +87,8 @@ struct PromptCard: View {
             if let hint {
                 if settings.showQuestion {
                     Text(hint.question).font(.system(size: max(12, size * 0.73), weight: .medium))
-                        .foregroundStyle(.white.opacity(0.72)).lineLimit(2)
+                        .foregroundStyle(.white.opacity(0.72)).lineLimit(preview ? 2 : nil)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 let lines = hint.body.split(separator: "\n").map(String.init)
                 if !lines.isEmpty {

@@ -117,6 +117,20 @@ final class ScreenStreamTests: XCTestCase {
         window.display()
         try await wait(until: { pages.last?.text.contains("28") == true })
         XCTAssertTrue(pages.last?.text.contains("28") == true)
+        // Replace a transient frame during the settling window. The
+        // intermediate question must never reach the answer queue.
+        try await Task.sleep(nanoseconds: 700_000_000)
+        let baseline = pages.count
+        question.stringValue = "Сколько будет 111 плюс 222?"
+        window.display()
+        try await Task.sleep(nanoseconds: 120_000_000)
+        question.stringValue = "Какой океан самый"
+        let second = label("большой на Земле?", 275)
+        window.display()
+        try await wait(until: { pages.count > baseline })
+        XCTAssertFalse(pages.dropFirst(baseline).contains { $0.text.contains("111") })
+        XCTAssertEqual(pages.last?.question, "Какой океан самый большой на Земле?")
+        second.removeFromSuperview()
         if ProcessInfo.processInfo.environment["SUFLER_LIVE_STREAM"] == "1" {
             try await exerciseLiveSession(display, question: question, window: window)
         }

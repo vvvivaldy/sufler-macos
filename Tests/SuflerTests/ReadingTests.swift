@@ -53,3 +53,30 @@ extension ReadingTests {
         XCTAssertEqual(store.sessionHints, [.example])
     }
 }
+
+extension ReadingTests {
+    func testReadingGapStartsAtLastWordNotNextQuestion() {
+        var feed = ReadingFeed()
+        let first = Hint(question: "Первый", body: "Рим.")
+        let next = Hint(question: "Второй", body: "Тихий океан.")
+        feed.update([first], instant: false, now: 3)
+        feed.update([first, next], instant: false, now: 3.2)
+        XCTAssertEqual(feed.delay(at: 240, now: 3.2), 0.9, accuracy: 0.001)
+        XCTAssertEqual(feed.delay(at: 240, now: 8), 0)
+        feed.step(now: 8)
+        XCTAssertEqual(feed.active?.body, "Тихий")
+        XCTAssertEqual(feed.delay(at: 240, now: 8), 0.25)
+    }
+
+    func testStreamingCompletesTheCurrentWordWithoutRushingTheNext() {
+        var feed = ReadingFeed()
+        var hint = Hint(question: "Какая планета?", body: "Мер")
+        feed.update([hint], instant: false)
+        hint.body += "курий — первая планета."
+        feed.update([hint], instant: false)
+        XCTAssertEqual(feed.prefix, "Меркурий")
+        XCTAssertTrue(feed.hasWords)
+        feed.step()
+        XCTAssertEqual(feed.prefix, "Меркурий —")
+    }
+}

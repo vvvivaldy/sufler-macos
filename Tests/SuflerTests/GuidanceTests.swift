@@ -4,6 +4,74 @@ import XCTest
 @testable import Sufler
 
 final class GuidanceTests: XCTestCase {
+    func testCurrentTurnIsDistinctFromPastDialogue() throws {
+        let earlier = Utterance(speaker: .other, text: "Сколько ног у паука!")
+        let call = Meeting(scenario: .study, transcript: [earlier],
+                           hints: [Hint(question: earlier.text, body: "Восемь.")])
+        for origin in [QuestionOrigin.rewind, .remote, .reading, .screen] {
+            let line = Utterance(speaker: .other, text: "А теперь другой вопрос. Какая планета ближе к Солнцу?")
+            let memory = ReplyContext(line: line, meeting: call)
+            let prompt = Prompt(question: line.text, context: memory.dialogue, passages: [], prefs: Preferences(),
+                                memory: memory, origin: origin)
+            let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(prompt.text.utf8)) as? [String: Any])
+            let target = try XCTUnwrap(object["Сейчас"] as? [String: String])
+            let context = try XCTUnwrap(object["Контекст"] as? [String: Any])
+            XCTAssertEqual(target["Текст"], line.text)
+            XCTAssertEqual(target["Повод"] == "Из паузы", origin == .rewind)
+            XCTAssertFalse(target.values.contains(where: { $0.contains(earlier.text) }))
+            XCTAssertTrue((context["Ранее в разговоре"] as? String)?.contains(earlier.text) == true)
+            XCTAssertFalse((context["Ранее в разговоре"] as? String)?.contains(line.text) == true)
+            let before = try XCTUnwrap(prompt.text.range(of: earlier.text, options: .backwards))
+            let now = try XCTUnwrap(prompt.text.range(of: line.text))
+            XCTAssertLessThan(before.upperBound, now.lowerBound)
+        }
+    }
+
+    /// A recovered question may revisit an earlier topic after an unrelated answer.
+    /// The next recovered request can be a genuine elliptical follow-up.
+    @MainActor func testLiveRewindChangesTopic() async throws {
+        guard ProcessInfo.processInfo.environment["SUFLER_LIVE_CUES"] == "1" else {
+            throw XCTSkip("Opt-in synthetic rewind with a topic switch, uses ChatGPT quota")
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = SessionStore(vault: Vault(root: root), present: false)
+        defer { store.finishQuit(); try? FileManager.default.removeItem(at: root) }
+        store.prefs.scenario = .study
+        store.prefs.model = "gpt-6.1-terra"
+        store.prefs.fast = true
+        await store.connect()
+        try await store.client.preflight(model: store.prefs.model)
+        store.beginMeeting()
+        let planet = "Какая планета находится ближе всего к Солнцу?"
+        let prior = [
+            Hint(question: planet, body: "Меркурий."),
+            Hint(question: "А какая планета идёт сразу после неё?", body: "Венера.", topic: planet),
+            Hint(question: "Как называется столица Италии?", body: "Рим.", origin: .rewind),
+            Hint(question: "Какой океан самый большой на Земле?", body: "Тихий океан.", origin: .screen),
+            Hint(question: "Сколько ног у паука!", body: "Восемь ног. У паука четыре пары ходильных ног.")
+        ]
+        store.meeting?.transcript = prior.filter { $0.origin != .screen }.map { Utterance(speaker: .other, text: $0.question) }
+        store.meeting?.hints = prior
+        for (i, pair) in [(planet, "меркур"), ("А какая идёт сразу после неё?", "венер")].enumerated() {
+            store.togglePause()
+            store.togglePause(rewind: true)
+            let expected = prior.count + i + 1
+            store.receive(.recovered([Utterance(speaker: .other, text: pair.0)]))
+            for _ in 0..<250 {
+                if store.meeting?.hints.count == expected { break }
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+            let hint = try XCTUnwrap(store.meeting?.hints.last)
+            print("Rewind", pair.0, hint.body, "first words", store.firstWords ?? -1)
+            XCTAssertEqual(store.meeting?.hints.count, expected)
+            XCTAssertEqual(hint.question, pair.0)
+            XCTAssertEqual(hint.origin, .rewind)
+            XCTAssertNil(hint.problem)
+            XCTAssertTrue(hint.body.normalized.contains(pair.1))
+            XCTAssertFalse(hint.body.normalized.contains("паук"))
+        }
+    }
+
     private func graph() throws -> Data {
         let c = try XCTUnwrap(CGContext(data: nil, width: 800, height: 480, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))

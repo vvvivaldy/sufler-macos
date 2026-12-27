@@ -163,20 +163,30 @@ final class SlideScanner {
         guard !busy, let since = firstChange else { return }
         scheduled?.cancel()
         let now = ProcessInfo.processInfo.systemUptime
-        let target = max(lastStart + 0.65, min(since + 1.0, lastChange + 0.24))
+        // On the first change after a still slide, overlap local OCR with
+        // the settling interval. Never send an intermediate frame to the
+        // model. A burst of changes falls back to the normal bounded rate.
+        let overlap = since == lastChange && now >= lastStart + 0.65
+        let settled = min(since + 1.0, lastChange + 0.24)
+        let target = overlap ? since + 0.06 : max(lastStart + 0.65, settled)
         let token = generation
         let block = DispatchWorkItem { [weak self] in
             guard let self, token == self.generation, let image = self.newest, !self.busy else { return }
             self.busy = true
-            self.firstChange = nil
+            if !overlap { self.firstChange = nil }
             self.newest = nil
-            self.lastStart = ProcessInfo.processInfo.systemUptime
+            let started = ProcessInfo.processInfo.systemUptime
             self.worker.async { [weak self] in
                 let result = autoreleasepool { Result { try SlideReader.read(image) } }
-                self?.queue.async { [weak self] in
+                let remaining = max(0, settled - ProcessInfo.processInfo.systemUptime)
+                self?.queue.asyncAfter(deadline: .now() + remaining) { [weak self] in
                     guard let self else { return }
                     self.busy = false
-                    if token == self.generation { self.deliver?(result) }
+                    if token == self.generation, !overlap || self.newest == nil {
+                        if overlap { self.firstChange = nil }
+                        self.lastStart = started
+                        self.deliver?(result)
+                    }
                     self.schedule()
                 }
             }

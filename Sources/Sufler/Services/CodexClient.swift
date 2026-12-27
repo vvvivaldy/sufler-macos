@@ -241,7 +241,7 @@ final class CodexClient {
         if server?.isRunning == true, !models.isEmpty { return models }
         let task = Task { () throws -> [ModelChoice] in
             try start()
-            _ = try await call("initialize", ["clientInfo": ["name": "sufler", "title": "Sufler", "version": "2.0.0"]])
+            _ = try await call("initialize", ["clientInfo": ["name": "sufler", "title": "Sufler", "version": "2.0.1"]])
             try send(["method": "initialized", "params": Object()])
             try await verifyAccount()
             let result = try await call("model/list", [:])
