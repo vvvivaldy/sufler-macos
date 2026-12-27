@@ -140,9 +140,9 @@ h2 { font-size: clamp(44px,5.15vw,74px); line-height: 1.09; margin-left: -.04em;
 .tabs [aria-current] span { background: var(--teal); color: white; border-color: var(--teal) }
 .step { display: grid; align-items: center; grid-template-columns: 48% 46%; gap: 6%; min-height: min(32vw,460px); margin-block: 3.2em; animation: enter .25s ease-out }
 .enhanced .step h3 { display: none }
-.step>img,.step>.capture,.installer,.terminal { box-shadow: var(--shadow); border-radius: min(1.45vw,20px); width: 100%; background: #fff; outline: 1px solid #0001 }
-.installer,.terminal { width: 93%; margin: auto; position: relative; container-type: inline-size; text-align: center; padding-bottom: 6% }
-.installer .lights,.terminal .lights { position: static; padding: 2.5cqw 3.6cqw; border-bottom: 1px solid #0002; gap: 1.8cqw }
+.step>img,.step>.capture,.installer { box-shadow: var(--shadow); border-radius: min(1.45vw,20px); width: 100%; background: #fff; outline: 1px solid #0001 }
+.installer { width: 93%; margin: auto; position: relative; container-type: inline-size; text-align: center; padding-bottom: 6% }
+.installer .lights { position: static; padding: 2.5cqw 3.6cqw; border-bottom: 1px solid #0002; gap: 1.8cqw }
 .step .lights i { width: 3.3cqw }
 .installer strong { display: block; font-size: 5.2cqw; font-weight: 750; margin: 3.3cqw 0 6cqw }
 .installer>div:last-child { display: flex; align-items: center; gap: 7%; justify-content: center }
@@ -150,15 +150,6 @@ h2 { font-size: clamp(44px,5.15vw,74px); line-height: 1.09; margin-left: -.04em;
 .installer figure>* { width: 100%; height: auto; aspect-ratio: 1 }
 .installer figure .folder { stroke: none; filter: drop-shadow(0 3px 4px #0001) }
 .installer>div>svg { font-size: 9cqw; color: #777; margin-bottom: 6cqw }
-.terminal { background: #1a1e20; color: #fff; padding-bottom: 8% }
-.terminal .lights { border-color: #fff1 }
-.terminal strong { position: absolute; top: 2cqw; left: 50%; transform: translateX(-50%); font-size: 3.2cqw }
-.terminal>div:not(.lights) { margin: 9% 7% 0; display: flex; align-items: center; justify-content: space-between; font-size: 4.2cqw; text-align: left; letter-spacing: -.025em }
-.terminal code:before { content: '$ '; color: var(--bright) }
-.copy { display:none; color: #fff; border: 1px solid #fff4; border-radius: .65em; padding: .6em .8em; font-size: .79em }
-.enhanced .copy { display: block }
-.connected { color: var(--bright); justify-content: flex-start !important; gap: .55em }
-.connected:before { content: ''; width: .56em; height: .56em; border-radius: 50%; background: currentColor }
 .instructions { font-size: clamp(17px,1.51vw,22px); line-height: 1.45; letter-spacing: -.028em; font-weight: 460 }
 .instructions p+p,.instructions details { margin-top: 1em }
 .instructions p a,.privacy a,dialog p a { color: var(--teal); text-decoration: underline; text-underline-offset: .15em; text-decoration-thickness: 1px }
@@ -199,7 +190,7 @@ dialog p { padding: .8em }
 dialog p a { color: var(--bright) }
 @media(hover:hover) {
   .bar a:hover,.spec a:hover,.requirement:hover,.watch:hover,.features button:hover,.tabs a:hover,summary:hover,.releases a:hover { color: var(--teal) }
-  .hold:hover,.copy:hover,dialog button:hover { background: #ffffff42 }
+  .hold:hover,dialog button:hover { background: #ffffff42 }
   .paused .hold:hover { background: #b6ffe9 }
   .cta:hover { background: #006d5b; transform: translateY(-2px) }
   .next:hover,.section-title a:hover { color: #00483c; transform: translateX(3px) }
@@ -218,7 +209,7 @@ dialog p a { color: var(--bright) }
   .features h3 { scroll-margin-top: 8px }
   .tabs { gap: 3%; justify-content: space-between }
   .step { grid-template-columns: 1fr; gap: 32px; justify-items: center; margin: 2.2em 0 }
-  .step>img,.step>.capture,.terminal,.installer { width: min(96%,480px); border-radius: 14px }
+  .step>img,.step>.capture,.installer { width: min(96%,480px); border-radius: 14px }
   .instructions { width: 100% }
   .releases article { grid-template-columns: 19% 1fr 48px; gap: 1em }
 }

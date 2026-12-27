@@ -108,20 +108,6 @@ all('.tabs a,.requirement,.next[href^="#"],#nav a[href="#setup"]').forEach(a => 
   if(!a.closest('.tabs')) one('.tabs [aria-current]').focus({preventScroll:true});
 }));
 
-one('.copy').onclick = async function () {
-  try {
-    await navigator.clipboard.writeText('codex login');
-    this.textContent='Скопировано';
-  } catch {
-    const range=document.createRange();
-    range.selectNodeContents(one('.terminal code'));
-    window.getSelection().removeAllRanges();
-    window.getSelection().addRange(range);
-    this.textContent='⌘C';
-  }
-  setTimeout(()=>this.textContent='Копировать',2000);
-};
-
 const movie = one('#movie');
 const video = one('#movie video');
 one('[data-video]').onclick = e => {

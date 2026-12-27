@@ -24,7 +24,9 @@ struct PermissionsView: View {
     @State private var finished = false
 
     private enum Check {
-        case waiting, checking, done(String), problem(String)
+        case waiting, checking
+        case done(String)
+        case problem(String)
 
         var failed: Bool {
             if case .problem = self { return true }
@@ -35,8 +37,10 @@ struct PermissionsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Разрешения Суфлёра").font(.system(size: 23, weight: .bold, design: .rounded))
-            Text("Если macOS запросит доступ, выберите «Разрешить». Во время проверки звук не сохраняется и не распознаётся.")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(
+                "Если macOS запросит доступ, выберите «Разрешить». Во время проверки звук не сохраняется и не распознаётся."
+            )
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 12) {
                 row("mic", "Микрофон", microphone)
                 Divider()
@@ -46,6 +50,9 @@ struct PermissionsView: View {
                 Divider()
                 row("bubble.left", store.prefs.providerName, connection)
             }.padding(16).background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
+            if finished && connection.failed && store.prefs.external == nil {
+                ChatGPTLoginButton(store: store) { connection = .done("Подключено через ChatGPT.") }
+            }
             Text("Для звонка достаточно локальных копий материалов. Доступ ко всему диску не нужен.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
@@ -53,7 +60,8 @@ struct PermissionsView: View {
                     if microphone.failed || playback.failed {
                         Button("Настройки macOS") {
                             let pane = microphone.failed ? "Privacy_Microphone" : "Privacy_ScreenCapture"
-                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?" + pane) {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?" + pane)
+                            {
                                 NSWorkspace.shared.open(url)
                             }
                         }
@@ -69,7 +77,7 @@ struct PermissionsView: View {
                     }
                     store.showingPermissions = false
                 }.buttonStyle(ActionStyle(featured: true)).disabled(!finished)
-            }
+            }.disabled(store.busyConnecting)
         }
         .padding(26).frame(width: 520).tint(.pine)
         .task { await run() }
@@ -107,7 +115,8 @@ struct PermissionsView: View {
         connection = .waiting
         if store.prefs.microphone {
             if AccessSetup.needsMicrophoneRequest(true) { _ = await AVCaptureDevice.requestAccess(for: .audio) }
-            microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+            microphone =
+                AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
                 ? .done("Доступ разрешён. Суфлёр сможет учитывать ваши реплики.")
                 : .problem("Нет доступа. Будет слышен только собеседник.")
         } else {

@@ -54,6 +54,8 @@ Set `SUFLER_REALTIME=1` alongside the fixture variables to feed audio at convers
 
 For an optional signed-out smoke test, place unmodified `agy`, `copilot` and `claude` binaries and an empty `home/` in a temporary directory outside Documents, Desktop and Downloads. Set `SUFLER_UNSIGNED_CLI_DIR` to that directory. The test only checks sign-in failure. Record real authenticated checks separately and never commit client state, logs or credentials.
 
+The default `BrowserLoginTests` simulate client responses, cancellation and retention of the selected service. Run `SUFLER_FETCH_TEST=1 swift test --filter BrowserLoginTests.testPinnedDownloads` to download all five signed packages into a temporary directory (about 770 MB). To test signature verification and startup separately, point `SUFLER_INSTALL_FIXTURES` at a directory containing the pinned archives from `SubscriptionClient.release`, named `codex.tar.gz`, `agy.tar.gz`, `copilot-cli.tar.gz`, `claude.tar.gz` and `ollama.tar.gz`. That test stops before opening a browser. `SUFLER_LIVE_SWITCH=1` requires an existing ChatGPT login and sends one synthetic question.
+
 `swift test --filter ProviderTests` checks request and stream formats without network access. To try real generation, start a local chat model that understands Russian. Replace the ID with the name returned by your server. Only 127.0.0.1 endpoints without credentials are allowed in these tests.
 
 ```bash

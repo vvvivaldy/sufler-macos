@@ -317,7 +317,8 @@ final class PlanTests: XCTestCase {
                 XCTFail("Expected a signed-out client")
             } catch {
                 XCTAssertTrue(
-                    error.localizedDescription.contains(provider.signIn), "\(provider) · \(error.localizedDescription)")
+                    error.localizedDescription == PlanClient.signInRequired(provider).message,
+                    "\(provider) · \(error.localizedDescription)")
             }
         }
     }

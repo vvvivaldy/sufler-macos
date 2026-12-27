@@ -27,7 +27,7 @@ final class CopilotSession {
         let auth = try call("auth.getStatus")
         guard auth["isAuthenticated"] as? Bool == true,
             ["user", "account", "gh-cli"].contains(auth["authType"] as? String ?? "")
-        else { throw Issue("Войдите в GitHub Copilot через copilot login.") }
+        else { throw PlanClient.signInRequired(.copilot) }
     }
 
     private func call(_ method: String, _ params: Object = [:]) throws -> Object {

@@ -5,12 +5,21 @@ import Foundation
 final class CodexClient {
     typealias Object = [String: Any]
     private let instructions: String
+    private let binaryOverride: URL?
+    private var profile: URL?
+    private var pendingLogin: String?
+    private var completedLogin: Bool?
+    private static let privateHome = SubscriptionClient.folder.appendingPathComponent("ChatGPT", isDirectory:true)
+    private static let profileMarker = privateHome.appendingPathComponent(".sufler-profile")
 
     private let timeout: UInt64
     private let resultFormat: String
 
     init(instructions: String = Prompt.instructions, timeoutSeconds: UInt64 = 22,
-         resultFormat: String = "Только текст подсказки для разговора.") {
+         resultFormat: String = "Только текст подсказки для разговора.",
+        binary: URL? = nil, profile: URL? = nil) {
+        self.binaryOverride = binary
+        self.profile = profile
         self.instructions = instructions
         self.resultFormat = resultFormat
         timeout = timeoutSeconds * 1_000_000_000
@@ -29,16 +38,7 @@ final class CodexClient {
     private var deadline: Task<Void, Never>?
     var onDisconnect: ((String) -> Void)?
 
-    static func locate() -> URL? {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let paths = [
-            home + "/.local/bin/codex", home + "/.codex/packages/standalone/current/bin/codex",
-            "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
-            "/Applications/Codex.app/Contents/Resources/codex",
-            "/opt/homebrew/bin/codex", "/usr/local/bin/codex",
-        ]
-        return paths.first { FileManager.default.isExecutableFile(atPath: $0) }.map(URL.init(fileURLWithPath:))
-    }
+    static func locate() -> URL? { SubscriptionClient.codex.existing() }
 
     // Codex can enumerate mounted volumes even with tools disabled. Apply the
     // restriction to the subprocess only, before it executes any startup code.
@@ -63,8 +63,8 @@ final class CodexClient {
     }
 
     private func start() throws {
-        guard let binary = Self.locate() else {
-            throw Issue("Codex не найден. Установите Codex CLI и выполните codex login через ChatGPT.")
+        guard let binary = binaryOverride ?? Self.locate() else {
+            throw Issue("Чтобы начать, войдите через ChatGPT или выберите другой сервис.")
         }
         let proc = Process()
         let input = Pipe()
@@ -86,7 +86,8 @@ final class CodexClient {
         ]
         for item in config { args += ["-c", item] }
         // Only names from [mcp_servers.NAME] headers, never values or credentials.
-        let url = fm.homeDirectoryForCurrentUser.appendingPathComponent(".codex/config.toml")
+        if profile == nil && fm.fileExists(atPath:Self.profileMarker.path) { profile = Self.privateHome }
+        let url = (profile ?? fm.homeDirectoryForCurrentUser.appendingPathComponent(".codex")).appendingPathComponent("config.toml")
         if let source = try? String(contentsOf: url, encoding: .utf8) {
             for line in source.components(separatedBy: .newlines) where line.clean.hasPrefix("[mcp_servers.") {
                 let name = line.clean.dropFirst(13).prefix { $0 != "]" && $0 != "." }
@@ -104,6 +105,11 @@ final class CodexClient {
         var environment = ProcessInfo.processInfo.environment.filter { allowed.contains($0.key) }
         environment["PATH"] =
             "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:" + (environment["PATH"] ?? "")
+        if let profile {
+            environment["CODEX_HOME"] = profile.path
+            args += ["-c", profile == Self.privateHome ? #"cli_auth_credentials_store="keyring""# : #"cli_auth_credentials_store="file""#]
+            proc.arguments = restricted + args
+        }
         proc.environment = environment
         proc.standardInput = input
         proc.standardOutput = output
@@ -162,6 +168,12 @@ final class CodexClient {
             }
             waiting[id] = { result in
                 timer.cancel()
+                // Arm the callback before resuming the login task. A browser
+                // with an existing session may complete on the next RPC line.
+                if method == "account/login/start", case .success(let value) = result {
+                    self.pendingLogin = value["loginId"] as? String
+                    self.completedLogin = nil
+                }
                 continuation.resume(with: result)
             }
             do { try send(["id": id, "method": method, "params": params]) } catch {
@@ -181,7 +193,7 @@ final class CodexClient {
             return Issue("Лимит ChatGPT исчерпан. Проверьте квоту в Codex.")
         }
         if line.contains("auth") || line.contains("401") || line.contains("login") {
-            return Issue("Нужен вход через ChatGPT. Выполните codex login.")
+            return Issue("Выберите «Войти через ChatGPT» в разделе «Подключение».")
         }
         if line.contains("model") || line.contains("tier") {
             return Issue("Модель или режим недоступны. Выключите Fast или смените модель.")
@@ -201,6 +213,11 @@ final class CodexClient {
         guard let method = msg["method"] as? String else { return }
         if let id = msg["id"] {
             try? send(["id": id, "error": ["code": -32601, "message": "Interactive tools unavailable"] as Object])
+            return
+        }
+        if method == "account/login/completed", let params = msg["params"] as? Object,
+            let id = pendingLogin, completedLogin == nil, params["loginId"] as? String == id {
+            completedLogin = params["success"] as? Bool ?? false
             return
         }
         guard let p = msg["params"] as? Object, let thread = activeThread,
@@ -241,6 +258,55 @@ final class CodexClient {
         }
     }
 
+    private func initializeServer() async throws {
+        if server?.isRunning == true { return }
+        try start()
+        _ = try await call("initialize", ["clientInfo": ["name": "sufler", "title": "Sufler", "version": SuflerVersion.current]])
+        try send(["method": "initialized", "params": Object()])
+    }
+
+    /// The official server handles the browser callback and credentials.
+    /// No OAuth listener, secrets, or auth URL logs in Sufler.
+    func browserLogin(open: (URL) -> Bool, timeout: TimeInterval = 180) async throws {
+        try await initializeServer()
+        let current = try await call("account/read", ["refreshToken": false])
+        if let account = current["account"] as? Object {
+            if account["type"] as? String == "chatgpt" {
+                _ = try await connect()
+                return
+            }
+            // Never replace a separate Codex API account.
+            guard profile == nil else { throw Issue("Профиль Codex занят другим способом входа.") }
+            close()
+            profile = Self.privateHome
+            try FileManager.default.createDirectory(at:Self.privateHome,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+            try await initializeServer()
+        }
+        try Task.checkCancellation()
+        let result = try await call("account/login/start", ["type":"chatgpt"])
+        guard let id = result["loginId"] as? String, !id.isEmpty else { throw Issue("Не удалось начать вход в ChatGPT.") }
+        defer {
+            if completedLogin == nil { fire("account/login/cancel",["loginId":id]) }
+            pendingLogin = nil
+            completedLogin = nil
+        }
+        try Task.checkCancellation()
+        guard let raw = result["authUrl"] as? String, let url = URL(string:raw),
+              BrowserSignIn.trusted(url, for:.codex), open(url)
+        else { throw Issue("Не удалось открыть страницу ChatGPT. Проверьте браузер по умолчанию.") }
+        let deadline = Date().addingTimeInterval(timeout)
+        while completedLogin == nil {
+            if server?.isRunning != true { throw Issue("Соединение с Codex прервано.") }
+            if Date() > deadline { throw BrowserSignIn.expired }
+            try await Task.sleep(nanoseconds:150_000_000)
+        }
+        try Task.checkCancellation()
+        guard completedLogin == true else { throw Issue("Вход в ChatGPT отменён или не подтверждён.") }
+        _ = try await connect()
+        try Task.checkCancellation()
+        if profile == Self.privateHome { try Data().write(to:Self.profileMarker,options:.atomic) }
+    }
+
     func usage() async throws -> PlanUsage {
         _ = try await connect()
         try await verifyAccount()
@@ -250,7 +316,7 @@ final class CodexClient {
     private func verifyAccount() async throws {
         let result = try await call("account/read", ["refreshToken": false])
         guard let account = result["account"] as? Object, account["type"] as? String == "chatgpt" else {
-            throw Issue("Войдите через ChatGPT командой codex login. Вход по API-ключу не используется.")
+            throw Issue("Нажмите «Войти через ChatGPT» в разделе «Подключение».")
         }
     }
 
@@ -259,9 +325,7 @@ final class CodexClient {
         if server?.isRunning == true, !models.isEmpty { return models }
         let task = Task { () throws -> [ModelChoice] in
             try Task.checkCancellation()
-            try start()
-            _ = try await call("initialize", ["clientInfo": ["name": "sufler", "title": "Sufler", "version": SuflerVersion.current]])
-            try send(["method": "initialized", "params": Object()])
+            try await initializeServer()
             try await verifyAccount()
             let result = try await call("model/list", [:])
             let list = (result["data"] as? [Object] ?? []).compactMap { m -> ModelChoice? in

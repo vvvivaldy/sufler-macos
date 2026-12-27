@@ -43,6 +43,9 @@ final class ProviderViewTests: XCTestCase {
         let minimum = CGSize(width: 875, height: 605)
         try await capture(ContentView(store: store), name: "subscription", size: minimum)
         try await capture(ProviderEditor(store: store) { _ in }, name: "chatgpt")
+        store.connectionError = "Чтобы начать, войдите через ChatGPT или выберите другой сервис."
+        try await capture(ContentView(store: store), name: "signin", size: minimum)
+        store.connectionError = nil
         for service in Provider.plans {
             store.prefs.external = ProviderProfile(service)
             try await capture(ProviderEditor(store: store) { _ in }, name: service.rawValue, dark: service == .copilot)

@@ -23,16 +23,10 @@ final class PlanProcess {
         static func find(_ provider: Provider) throws -> Self {
             let fm = FileManager.default
             let home = fm.homeDirectoryForCurrentUser
-            let bins = [
-                home.path + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", home.path + "/.npm-global/bin",
-            ]
-            guard let name = provider.cli,
-                let path = bins.map({ $0 + "/" + name }).first(where: fm.isExecutableFile(atPath:))
-            else {
-                throw Issue(
-                    "Установите официальный клиент \(provider.name) и выполните \(provider.signIn) в Терминале.")
+            guard let tool = SubscriptionClient(provider), let binary = tool.existing() else {
+                throw Issue("Откройте «Подключение» для входа в \(provider.name).")
             }
-            return Self(home: home, binary: URL(fileURLWithPath: path))
+            return Self(home: home, binary: binary)
         }
     }
 
@@ -165,6 +159,20 @@ final class PlanProcess {
         guard n >= 0, received <= Self.maxBytes else { throw Self.invalid }
         buffer.append(contentsOf: chunk.prefix(n))
         return n > 0
+    }
+
+    func exitStatus() throws -> Int32 {
+        finishInput()
+        while try receive() { buffer.removeAll(keepingCapacity: true) }
+        while task.isRunning {
+            try check()
+            usleep(10_000)
+        }
+        return task.terminationStatus
+    }
+
+    func waitForLogin() throws {
+        guard try exitStatus() == 0 else { throw Self.invalid }
     }
 
     func complete() throws -> Data {

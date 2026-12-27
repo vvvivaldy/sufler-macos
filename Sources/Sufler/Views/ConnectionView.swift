@@ -47,13 +47,7 @@ struct ConnectionView: View {
                     if let message = store.connectionError {
                         Text(message).foregroundStyle(.orange).textSelection(.enabled)
                         if store.prefs.external == nil {
-                            Text(
-                                "Для ChatGPT выполните codex login в Терминале и нажмите «Обновить». Другие сервисы можно подключить без Codex."
-                            )
-                            .textSelection(.enabled)
-                            Link(
-                                "Как установить Codex CLI",
-                                destination: URL(string: "https://developers.openai.com/codex/cli/")!)
+                            ChatGPTLoginButton(store: store)
                         }
                     }
                     if shelf.compiling {
@@ -208,5 +202,51 @@ struct ConnectionView: View {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?" + key) {
             NSWorkspace.shared.open(url)
         }
+    }
+}
+
+/// Direct sign-in on first launch, without a trip through the service picker.
+struct ChatGPTLoginButton: View {
+    @ObservedObject var store: SessionStore
+    @StateObject private var signIn = BrowserSignIn()
+    @State private var attempt: Task<Void, Never>?
+    @State private var committing = false
+    @State private var issue: String?
+    var connected: () -> Void = {}
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if attempt != nil {
+                ProgressView().controlSize(.small)
+                Text(signIn.status.isEmpty ? "Подключаю…" : signIn.status).font(.callout)
+                Button("Отмена") { attempt?.cancel() }.disabled(committing)
+            } else {
+                Button("Войти через ChatGPT") {
+                    issue = nil
+                    attempt = Task { @MainActor in
+                        defer {
+                            attempt = nil
+                            committing = false
+                        }
+                        do {
+                            try await store.signInChatGPT {
+                                try await signIn.chatGPT()
+                                try Task.checkCancellation()
+                                committing = true
+                            }
+                            connected()
+                        } catch {
+                            if !Task.isCancelled { issue = error.localizedDescription }
+                        }
+                    }
+                }.buttonStyle(ActionStyle(featured: true, dense: true)).disabled(!store.canSignInChatGPT)
+                if let issue {
+                    Text(issue).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                } else if SubscriptionClient.codex.existing() == nil {
+                    Text("Codex загрузится автоматически · \(SubscriptionClient.codex.size)").font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }.onDisappear { if !committing { attempt?.cancel() } }
     }
 }

@@ -224,6 +224,28 @@ final class SessionStore: ObservableObject {
 
     var canChangeProvider: Bool { !locked && !busyConnecting && !shelf.compiling }
 
+    var canSignInChatGPT: Bool {
+        prefs.external == nil && !busyConnecting && (canChangeProvider || showingPermissions)
+    }
+
+    /// During initial setup the service picker is locked, but the default
+    /// account can still be connected without changing the selected service.
+    func signInChatGPT(_ login: () async throws -> Void) async throws {
+        guard canSignInChatGPT else { throw Issue("Завершите текущую операцию.") }
+        busyConnecting = true
+        do {
+            try await login()
+            try Task.checkCancellation()
+        } catch {
+            busyConnecting = false
+            throw error
+        }
+        busyConnecting = false
+        guard canSignInChatGPT else { throw Issue("Завершите текущую операцию.") }
+        await connect(force: true)
+        guard connected else { throw Issue(connectionError ?? "Не удалось подключиться к ChatGPT.") }
+    }
+
     func selectProvider(_ access: ProviderAccess?) async {
         guard canChangeProvider else { return }
         var updated = prefs
@@ -234,6 +256,27 @@ final class SessionStore: ObservableObject {
         }
         prefs = updated
         await connect(force: true, checked: access)
+    }
+
+    // Do not leave an unavailable profile selected if the client exits
+    // between its successful setup probe and final connection.
+    func activateVerified(_ access: ProviderAccess?) async throws {
+        try Task.checkCancellation()
+        guard canChangeProvider else { throw Issue("Завершите текущую операцию.") }
+        let previous = prefs
+        let destination = client.destination
+        let previousModels = models
+        let previousError = connectionError
+        await selectProvider(access)
+        guard connected, prefs.external == access?.profile else {
+            let error = Issue(connectionError ?? "Не удалось подключиться к сервису.")
+            prefs = previous
+            route(destination)
+            models = previousModels
+            connectionError = previousError
+            throw error
+        }
+        if prefs.external?.provider != .ollamaCloud { OllamaSession.shared.stop() }
     }
 
     func forgetKey(for profile: ProviderProfile) async throws {
@@ -261,6 +304,9 @@ final class SessionStore: ObservableObject {
                 let resolved: ProviderAccess
                 if let checked, checked.profile == profile { resolved = checked }
                 else { resolved = try await keys.resolve(profile) }
+                if profile.provider == .ollamaCloud && checked == nil {
+                    try await OllamaSession.shared.ensureRunning()
+                }
                 route(.provider(resolved))
             } else if force {
                 route(.subscription)
@@ -598,6 +644,7 @@ final class SessionStore: ObservableObject {
     }
 
     func finishQuit() {
+        if overlay != nil { OllamaSession.shared.stop() }
         display.close()
         cancelAnswer()
         screen.close()

@@ -78,7 +78,7 @@ struct PlanUsage: Equatable {
             }
         }
         guard !usage.windows.isEmpty, result["status"] as? String != "ERROR" else {
-            throw Issue("Не удалось подтвердить квоту Gemini. Проверьте вход и лимиты через agy usage.")
+            throw Issue("Не удалось подтвердить квоту Gemini. Проверьте доступ и лимиты в аккаунте Google.")
         }
         return usage
     }

@@ -219,7 +219,12 @@ final class ProviderLiveTests: XCTestCase {
         let local = ProviderProfile(.ollama, model: "fake-local-only")
         await store.selectProvider(try ProviderAccess(local, key: ""))
         XCTAssertEqual(store.prefs.answerModel, local.model)
-        await store.selectProvider(nil)
+        let login = BrowserSignIn(open: { _ in
+            XCTFail("Expected to reuse an active ChatGPT session")
+            return false
+        })
+        try await login.chatGPT()
+        try await store.activateVerified(nil)
         XCTAssertTrue(store.connected, store.connectionError ?? "")
         guard store.connected else { return }
         if store.models.contains(where: { $0.id == prefs.model }) {

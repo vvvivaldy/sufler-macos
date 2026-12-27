@@ -19,24 +19,13 @@ enum Provider: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    var signIn: String {
+    var loginTitle: String {
         switch self {
-        case .antigravity: "agy login"
-        case .copilot: "copilot login"
-        case .claudeCode: "claude auth login"
-        case .ollamaCloud: "ollama signin"
-        default: ""
-        }
-    }
-
-    var installURL: URL? {
-        switch self {
-        case .antigravity: URL(string: "https://antigravity.google/docs/getting-started/?app=antigravity&tab=cli")
-        case .copilot:
-            URL(string: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli")
-        case .claudeCode: URL(string: "https://code.claude.com/docs/en/setup")
-        case .ollamaCloud: URL(string: "https://ollama.com/download/mac")
-        default: nil
+        case .antigravity: "Войти через Google"
+        case .copilot: "Войти через GitHub"
+        case .claudeCode: "Открыть Claude Code"
+        case .ollamaCloud: "Войти в Ollama"
+        default: "Проверить и подключить"
         }
     }
 

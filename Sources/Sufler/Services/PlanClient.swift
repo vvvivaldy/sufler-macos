@@ -39,6 +39,38 @@ final class PlanClient {
         lock.withLock { recent = (Date(), value) }
     }
 
+    static func signInRequired(_ provider: Provider) -> Issue {
+        Issue("Войдите в \(provider.name) в разделе «Подключение».")
+    }
+
+    /// The official command owns browser launch, callback, and storage. No
+    /// pasted codes or client OAuth credentials enter the application.
+    func authorize(willOpen: @escaping @MainActor () -> Void) async throws {
+        do {
+            try await usage().check()
+            return
+        } catch let problem as Issue where problem == Self.signInRequired(profile.provider) {
+            try Task.checkCancellation()
+        }
+        let args: [String]
+        switch profile.provider {
+        case .copilot: args = ["--no-auto-update", "login", "--web-flow"]
+        case .antigravity: args = ["--no-server", "login"]
+        case .claudeCode: args = ["auth", "login", "--claudeai"]
+        default: throw PlanProcess.invalid
+        }
+        let client = try locate(profile.provider)
+        await willOpen()
+        do {
+            try await PlanProcess.run(client, args, timeout: 180) { cli in try cli.waitForLogin() }
+        } catch {
+            try Task.checkCancellation()
+            throw Issue("Вход в \(profile.name) не подтверждён. Повторите попытку и завершите вход в браузере.")
+        }
+        try Task.checkCancellation()
+        try await usage().check()
+    }
+
     private func readAccount() async throws -> PlanUsage {
         let client = try locate(profile.provider)
         switch profile.provider {
@@ -49,7 +81,12 @@ final class PlanClient {
             do {
                 data = try await PlanProcess.run(client, Self.google + ["usage", "--json"]) { try $0.complete() }
             } catch let failure as Issue where failure == PlanProcess.invalid {
-                throw Issue("Проверьте вход в личный аккаунт Google через agy login и квоту в agy usage.")
+                let signedIn = try await PlanProcess.run(client, ["--no-server", "login", "--status"]) { cli in
+                    try cli.exitStatus() == 0
+                }
+                if !signedIn { throw Self.signInRequired(.antigravity) }
+                throw Issue(
+                    "Не удалось подтвердить квоту Gemini. Проверьте личный аккаунт Google и доступ к Antigravity.")
             }
             guard let value = try? JSONSerialization.jsonObject(with: data) as? Object else {
                 throw PlanProcess.invalid
@@ -62,7 +99,7 @@ final class PlanClient {
                     try $0.complete()
                 }
             } catch let failure as Issue where failure == PlanProcess.invalid {
-                throw Issue("Войдите в Claude Code по подписке через claude auth login.")
+                throw Self.signInRequired(.claudeCode)
             }
             guard let status = try? JSONSerialization.jsonObject(with: data) as? Object,
                 status["loggedIn"] as? Bool == true, status["authMethod"] as? String == "claude.ai",

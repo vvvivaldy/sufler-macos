@@ -6,7 +6,7 @@ struct ProviderEditor: View {
     @State private var selection: Provider?
     @State private var draft: ProviderProfile
     @State private var key = ""
-    @State private var copied = false
+    @StateObject private var signIn = BrowserSignIn()
     @State private var problem: String?
     @State private var models = [String]()
     @State private var showList = false
@@ -58,7 +58,6 @@ struct ProviderEditor: View {
                 }
                 .onChange(of: selection) { _, value in
                     key = ""
-                    copied = false
                     problem = nil
                     models = []
                     guard let value else { return }
@@ -74,7 +73,7 @@ struct ProviderEditor: View {
                     RowLabel(
                         "person.crop.circle", "Подписка ChatGPT через Codex",
                         "Используется вход в Codex на этом Mac. Ответы и сборка вики расходуют квоту подписки.")
-                    Link("Установить Codex CLI", destination: URL(string: "https://developers.openai.com/codex/cli/")!)
+                    setupInfo(.codex)
                 }
             }.disabled(busy)
             if let provider = selection {
@@ -91,14 +90,18 @@ struct ProviderEditor: View {
                     .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                if busy { ProgressView().controlSize(.small) }
+                if busy {
+                    ProgressView().controlSize(.small)
+                    Text(signIn.status.isEmpty ? "Проверяю…" : signIn.status)
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 Spacer()
                 Button("Отмена") {
                     operation?.cancel()
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction).disabled(committing)
-                Button(selection == nil ? "Выбрать ChatGPT" : "Проверить и подключить") { start(check: true) }
+                Button(buttonTitle) { start(check: true) }
                     .buttonStyle(ActionStyle(featured: true, dense: true))
                     .keyboardShortcut(.defaultAction)
                     .disabled(busy || (selection != nil && draft.model.clean.isEmpty))
@@ -106,7 +109,12 @@ struct ProviderEditor: View {
         }
         .padding(24).frame(width: 535).background(Color(nsColor: .windowBackgroundColor)).tint(.pine)
         .interactiveDismissDisabled(busy)
-        .onDisappear { if !committing { operation?.cancel() } }
+        .onDisappear {
+            if !committing {
+                operation?.cancel()
+                if store.prefs.external?.provider != .ollamaCloud { OllamaSession.shared.stop() }
+            }
+        }
         .alert("Удалить API-ключ из Связки ключей?", isPresented: $confirmingRemoval) {
             Button("Отмена", role: .cancel) {}
             Button("Удалить", role: .destructive) { forget() }
@@ -117,24 +125,7 @@ struct ProviderEditor: View {
 
     @ViewBuilder private func fields(_ provider: Provider) -> some View {
         if provider.plan {
-            HStack {
-                if let url = provider.installURL { Link("Установить клиент ↗", destination: url) }
-                Spacer()
-                if let url = provider.usageURL { Link("Лимиты и оплата ↗", destination: url) }
-            }
-            HStack {
-                Text("Вход в Терминале").foregroundStyle(.secondary)
-                Text(provider.signIn).font(.system(.body, design: .monospaced)).textSelection(.enabled)
-                Spacer()
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(provider.signIn, forType: .string)
-                    copied = true
-                } label: {
-                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                }
-                .help("Скопировать команду для Терминала")
-            }
+            if let tool = SubscriptionClient(provider) { setupInfo(tool) }
             Text(planNote(provider)).font(.callout).fixedSize(horizontal: false, vertical: true)
         } else if provider == .compatible {
             HStack {
@@ -190,6 +181,35 @@ struct ProviderEditor: View {
         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
+    private var buttonTitle: String {
+        if store.connected && store.prefs.external?.provider == selection {
+            return selection == nil ? "Проверить подключение" : "Проверить и подключить"
+        }
+        return selection?.loginTitle ?? "Войти через ChatGPT"
+    }
+
+    @ViewBuilder private func setupInfo(_ tool: SubscriptionClient) -> some View {
+        let installed = tool.existing() != nil
+        HStack {
+            Label(
+                installed ? "\(tool.name) найден" : "\(tool.name) · \(tool.size)",
+                systemImage: installed ? "checkmark.circle.fill" : "arrow.down.circle"
+            )
+            .foregroundStyle(Color.sea)
+            Spacer()
+            if tool == .claude {
+                Link("Условия ↗", destination: URL(string: "https://code.claude.com/docs/en/legal-and-compliance")!)
+            }
+            if let url = selection?.usageURL { Link("Лимиты и оплата ↗", destination: url) }
+        }.font(.callout)
+        Text(
+            installed
+                ? "Используем существующий вход. При необходимости клиент откроет браузер."
+                : "При подключении Суфлёр сам загрузит и проверит официальный клиент. Завершите вход в браузере."
+        )
+        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
     private func planNote(_ provider: Provider) -> String {
         switch provider {
         case .antigravity:
@@ -197,9 +217,9 @@ struct ProviderEditor: View {
         case .copilot:
             "Выберите доступную в Copilot модель GPT, Claude или Gemini. Проверьте бюджет дополнительных расходов в GitHub."
         case .claudeCode:
-            "Используется установленный Claude Code с вашим входом по подписке. Чтобы избежать доплат, отключите платный перерасход в Claude."
+            "Вход выполняется в официальном Claude Code по вашей подписке. Проверьте настройки платного перерасхода в Claude."
         case .ollamaCloud:
-            "Запустите Ollama и укажите облачную модель с окончанием :cloud или -cloud. Запросы уходят в облако. Могут расходоваться купленные кредиты."
+            "Выберите облачную модель с окончанием :cloud или -cloud. Запросы уходят в облако. Могут расходоваться купленные кредиты."
         default: ""
         }
     }
@@ -236,8 +256,10 @@ struct ProviderEditor: View {
             defer { operation = nil }
             do {
                 guard let selection else {
+                    try await signIn.chatGPT()
+                    try Task.checkCancellation()
                     committing = true
-                    await store.selectProvider(nil)
+                    try await store.activateVerified(nil)
                     onVerified(nil)
                     dismiss()
                     return
@@ -258,6 +280,8 @@ struct ProviderEditor: View {
                 }
                 let access = try await store.keys.resolve(profile, entered: key, needsModel: check)
                 try Task.checkCancellation()
+                if selection.plan { try await signIn.authorize(access) }
+                try Task.checkCancellation()
                 let plan = access.planClient
                 if !check {
                     let names: [String]
@@ -268,35 +292,21 @@ struct ProviderEditor: View {
                     showList = true
                     return
                 }
-                let started = Date()
                 if selection == .ollama && Provider.cloudModel(access.profile.model) {
                     throw Issue("Для облачной модели выберите «Подписка» → Ollama Cloud.")
                 }
-                if let plan {
-                    try await plan.probe()
-                } else if selection == .ollamaCloud {
-                    do {
-                        let answer = try await connection.probe(access)
-                        guard ["4", "4.", "четыре", "четыре."].contains(answer.clean.lowercased()) else {
-                            throw PlanProcess.invalid
-                        }
-                    } catch {
-                        throw Issue(
-                            "Ollama Cloud не вернула ожидаемый ответ. Запустите Ollama, проверьте ollama signin, модель и лимиты."
-                        )
-                    }
-                } else {
-                    _ = try await connection.probe(access)
-                }
-                let elapsed = -started.timeIntervalSinceNow
+                let elapsed = try await signIn.probe(access, http: connection)
                 try Task.checkCancellation()
                 guard store.canChangeProvider else { throw Issue("Завершите текущую операцию.") }
                 committing = true
                 if !key.clean.isEmpty { try await store.keys.save(access) }
-                await store.selectProvider(access)
+                try await store.activateVerified(access)
                 onVerified(elapsed)
                 dismiss()
             } catch {
+                if selection == .ollamaCloud && store.prefs.external?.provider != .ollamaCloud {
+                    OllamaSession.shared.stop()
+                }
                 committing = false
                 if !Task.isCancelled {
                     problem = error.localizedDescription + (check ? "" : " Модель можно ввести вручную.")
