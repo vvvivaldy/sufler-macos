@@ -6,6 +6,10 @@ struct ConnectionView: View {
     @ObservedObject private var shelf: MaterialShelf
     @State private var editing = false
     @State private var verified: Double?
+    @State private var usage: PlanUsage?
+    @State private var refreshing = false
+    @State private var refreshID = UUID()
+    @State private var forceRefresh = false
 
     init(store: SessionStore) {
         self.store = store
@@ -36,6 +40,9 @@ struct ConnectionView: View {
                             Button("Обновить") { Task { await store.connect(force: true) } }
                                 .disabled(!store.canChangeProvider)
                         }
+                    }
+                    if store.connected && !store.busyConnecting && (store.prefs.external?.provider.plan ?? true) {
+                        quotaRow
                     }
                     if let message = store.connectionError {
                         Text(message).foregroundStyle(.orange).textSelection(.enabled)
@@ -119,6 +126,58 @@ struct ConnectionView: View {
         }
         .sheet(isPresented: $editing) {
             ProviderEditor(store: store) { verified = $0 }
+        }
+    }
+
+    private var quotaRow: some View {
+        let provider = store.prefs.external?.provider
+        let key = store.prefs.providerName + store.prefs.answerModel + refreshID.uuidString
+        return HStack(spacing: 10) {
+            if let usage, !usage.windows.isEmpty {
+                Text("Осталось").foregroundStyle(.secondary)
+                Text(usage.summary).fontWeight(.medium).monospacedDigit()
+                    .foregroundStyle(usage.depleted ? Color.orange : Color.sea)
+                    .help(
+                        usage.windows.compactMap { window in
+                            window.reset.map {
+                                "\(window.label) · обновление \($0.formatted(date: .abbreviated, time: .shortened))"
+                            }
+                        }.joined(separator: "\n"))
+            } else if refreshing {
+                Text("Проверяю лимиты…").foregroundStyle(.secondary)
+            } else {
+                Text(
+                    provider == .claudeCode
+                        ? "Лимиты из последнего ответа или в аккаунте Claude"
+                        : "Проверьте остаток квоты в аккаунте сервиса."
+                )
+                .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if let url = provider?.usageURL { Link("Лимиты и оплата ↗", destination: url) }
+            if provider != .ollamaCloud && provider != .claudeCode {
+                Button {
+                    forceRefresh = true
+                    refreshID = UUID()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(.borderless).help("Обновить остаток квоты без запроса к модели")
+                .disabled(refreshing)
+            }
+        }
+        .font(.callout)
+        .task(id: key) {
+            usage = nil
+            refreshing = false
+            guard store.launched, provider != .ollamaCloud, !store.busyConnecting else { return }
+            refreshing = true
+            let refresh = forceRefresh
+            forceRefresh = false
+            let result = try? await store.client.usage(refresh: refresh)
+            guard !Task.isCancelled else { return }
+            usage = result
+            refreshing = false
         }
     }
 

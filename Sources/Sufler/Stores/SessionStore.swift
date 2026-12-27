@@ -51,7 +51,7 @@ final class SessionStore: ObservableObject {
     @Published private(set) var importReport: String?
     let shelf: MaterialShelf
     @Published var showingPermissions = false
-    private var launched = false
+    private(set) var launched = false
     @Published var previewing = false
     @Published var rehearsing = false
     @Published var current: Hint?

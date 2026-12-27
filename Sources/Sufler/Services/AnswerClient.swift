@@ -15,6 +15,10 @@ final class AnswerClient: ScreenAnswerClient {
     private let conversation: Bool
     private let timeout: TimeInterval
     private let maxTokens: Int
+    private var plan: PlanClient? {
+        guard case .provider(let access) = destination else { return nil }
+        return access.planClient
+    }
     private var http: ProviderHTTP?
     private var active: (id: UUID, sink: ProviderHTTP.Stream.Continuation)?
     private(set) var destination: AnswerDestination = .subscription
@@ -41,11 +45,18 @@ final class AnswerClient: ScreenAnswerClient {
         self.destination = destination
     }
 
+    func usage(refresh: Bool = true) async throws -> PlanUsage {
+        if case .subscription = destination { return try await codex.usage() }
+        if let plan { return try await plan.usage(refresh: refresh) }
+        return PlanUsage()
+    }
+
     func connect() async throws -> [ModelChoice] {
         switch destination {
         case .subscription: return try await codex.connect()
         case .unavailable(let issue): throw issue
         case .provider(let access):
+            if let plan { _ = try await plan.usage(refresh: false) }
             let id = access.profile.model
             return [ModelChoice(id: id, name: id, fastTier: nil)]
         }
@@ -61,6 +72,7 @@ final class AnswerClient: ScreenAnswerClient {
         case .unavailable(let issue): throw issue
         case .provider(let access):
             guard model == access.profile.model else { throw Issue("Выберите модель в разделе «Подключение».") }
+            if let plan { try await plan.usage().check() }
         }
     }
 
@@ -74,16 +86,21 @@ final class AnswerClient: ScreenAnswerClient {
             try Task.checkCancellation()
             guard model == access.profile.model else { throw Issue("Проверьте выбранную модель.") }
             guard active == nil else { throw Issue("Предыдущий ответ ещё не завершён.") }
-            let connection = http ?? ProviderHTTP(timeout: timeout)
-            http = connection
             let system =
                 conversation && access.profile.provider.local
                 ? prompt.localConversationInstructions : instructions + prompt.sourceReminder
-            let request = try access.answerRequest(
-                instructions: system, text: prompt.text, images: prompt.images,
-                maxTokens: maxTokens, timeout: timeout)
+            let pair: (stream: ProviderHTTP.Stream, continuation: ProviderHTTP.Stream.Continuation)
+            if let plan {
+                pair = plan.answer(system: system, text: prompt.text, timeout: timeout)
+            } else {
+                let connection = http ?? ProviderHTTP(timeout: timeout)
+                http = connection
+                let request = try access.answerRequest(
+                    instructions: system, text: prompt.text, images: prompt.images,
+                    maxTokens: maxTokens, timeout: timeout)
+                pair = connection.answer(request)
+            }
             let id = UUID()
-            let pair = connection.answer(request)
             active = (id, pair.continuation)
             defer { if active?.id == id { active = nil } }
             var last = ""

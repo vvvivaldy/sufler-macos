@@ -47,7 +47,7 @@ final class ProviderTests: XCTestCase {
     }
 
     func testAllProviderRequestsAndImages() throws {
-        for provider in Provider.allCases {
+        for provider in Provider.apiCases {
             for images in [false, true] {
                 let access = try access(provider, images: images)
                 let request = try request(access)

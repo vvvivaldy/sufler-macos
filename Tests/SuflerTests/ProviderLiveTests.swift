@@ -24,7 +24,7 @@ final class ProviderLiveTests: XCTestCase {
         let local = try Self.local()
         let server = try local.profile.endpoint()
         let connection = ProviderHTTP()
-        for provider in Provider.allCases {
+        for provider in Provider.apiCases {
             let profile = ProviderProfile(provider, model: local.profile.model, address: server.absoluteString)
             let access = try ProviderAccess(profile, key: profile.keyed ? "synthetic" : "")
             var request = try access.answerRequest(
@@ -214,6 +214,7 @@ final class ProviderLiveTests: XCTestCase {
             store.finishQuit()
             try? FileManager.default.removeItem(at: root)
         }
+        store.prefs.fast = true
         let prefs = store.prefs
         let local = ProviderProfile(.ollama, model: "fake-local-only")
         await store.selectProvider(try ProviderAccess(local, key: ""))
@@ -225,6 +226,10 @@ final class ProviderLiveTests: XCTestCase {
             XCTAssertEqual(store.prefs.answerModel, prefs.model)
         }
         XCTAssertNil(store.prefs.external)
+        if store.selectedModel?.fastTier != nil { XCTAssertTrue(store.prefs.fast) }
+        let usage = try await store.client.usage()
+        XCTAssertFalse(usage.windows.isEmpty)
+        XCTAssertTrue(usage.windows.allSatisfy { (0...100).contains($0.percent) })
         store.rehearse("Как называется столица Италии?")
         for _ in 0..<350 {
             if store.current != nil && !store.generating { break }

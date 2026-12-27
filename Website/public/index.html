@@ -56,11 +56,11 @@
     <h1 id="headline">ИИ-суфлёр<br>для <span>звонков<svg aria-hidden="true" viewBox="0 0 380 48" fill="none"><path pathLength="1" d="M8 26C92 4 263 1 364 18M73 40C159 19 248 21 312 26"/></svg></span></h1>
     <p>Слышит вопросы собеседника, читает слайды и подсказывает ответ поверх окна звонка.</p>
     <div class="actions">
-      <a class="cta" data-download href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.3.0/Sufler-2.3.0.dmg"><svg aria-hidden="true"><use href="#apple"/></svg>Скачать для Mac</a>
+      <a class="cta" data-download href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.4.0/Sufler-2.4.0.dmg"><svg aria-hidden="true"><use href="#apple"/></svg>Скачать для Mac</a>
       <a class="watch" href="/demo.mp4" data-video><span><svg aria-hidden="true"><use href="#play"/></svg></span>Смотреть демо</a>
     </div>
-    <div class="spec"><a href="#updates" data-version>v2.3.0</a><i></i>macOS 14.4+<i></i>Apple Silicon</div>
-    <a class="requirement" href="#connect">ChatGPT, другие API или локальная модель</a>
+    <div class="spec"><a href="#updates" data-version>v2.4.0</a><i></i>macOS 14.4+<i></i>Apple Silicon</div>
+    <a class="requirement" href="#connect">Подписки, API или локальная модель</a>
   </div>
   <div class="visual" role="group" aria-label="Пример подсказки поверх видеозвонка">
     <div class="track" aria-hidden="true"></div>
@@ -165,7 +165,7 @@
     <article id="install" class="step">
       <div class="installer">
         <div class="lights"><i></i><i></i><i></i></div>
-        <strong>Суфлёр <span data-release>2.3.0</span></strong>
+        <strong>Суфлёр <span data-release>2.4.0</span></strong>
         <div>
           <figure><img alt="" width="256" height="256" loading="lazy" src="/img/app.png">Sufler.app</figure>
           <svg aria-hidden="true"><use href="#right"/></svg>
@@ -175,9 +175,9 @@
       <div class="instructions">
         <h3>Установка</h3>
         <p>Нужен Mac с чипом Apple Silicon (M1 или новее) и macOS 14.4+. Проверьте модель в меню Apple → «Об этом Mac».</p>
-        <p><a data-download href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.3.0/Sufler-2.3.0.dmg">Скачайте DMG</a>, откройте его и перетащите <b>Sufler.app</b> в «Программы». Извлеките диск. Запустите Суфлёр из «Программ».</p>
+        <p><a data-download href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.4.0/Sufler-2.4.0.dmg">Скачайте DMG</a>, откройте его и перетащите <b>Sufler.app</b> в «Программы». Извлеките диск. Запустите Суфлёр из «Программ».</p>
         <details><summary>Если macOS блокирует запуск</summary>
-          <p>Сборка подписана локально и не прошла нотарификацию Apple. Проверьте <a data-checksum href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.3.0/Sufler-2.3.0.dmg.sha256">контрольную сумму</a> и источник. Если вы доверяете приложению, следуйте <a href="https://support.apple.com/ru-ru/102445" target="_blank" rel="noopener">инструкции Apple</a> либо <a href="https://github.com/vvvivaldy/sufler-macos/blob/main/README.ru.md#сборка-из-кода" target="_blank" rel="noopener">соберите из кода</a>. Не отключайте Gatekeeper.</p>
+          <p>Сборка подписана локально и не прошла нотарификацию Apple. Проверьте <a data-checksum href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.4.0/Sufler-2.4.0.dmg.sha256">контрольную сумму</a> и источник. Если вы доверяете приложению, следуйте <a href="https://support.apple.com/ru-ru/102445" target="_blank" rel="noopener">инструкции Apple</a> либо <a href="https://github.com/vvvivaldy/sufler-macos/blob/main/README.ru.md#сборка-из-кода" target="_blank" rel="noopener">соберите из кода</a>. Не отключайте Gatekeeper.</p>
         </details>
         <a class="next" href="#connect">Дальше <svg aria-hidden="true"><use href="#right"/></svg></a>
       </div>
@@ -194,8 +194,13 @@
         <p>Разрешите системное аудио и, если нужно, микрофон. Дождитесь окончания проверки и нажмите «Готово».</p>
         <p><b>Подписка ChatGPT.</b> Если индикатор ChatGPT уже зелёный, переходите к проверке.</p>
         <p>Иначе <a href="https://developers.openai.com/codex/cli/#get-started-with-codex-cli" target="_blank" rel="noopener">установите Codex CLI</a>, введите <code>codex login</code> в Терминале и войдите через ChatGPT. Нажмите «Подключение → Обновить».</p>
-        <p><b>Другой сервис.</b> Откройте «Подключение → Сменить сервис». Можно выбрать DeepSeek, Gemini, Claude, OpenRouter, OpenAI API, Ollama, LM Studio или свой сервер.</p>
-        <details><summary>Как настроить модель и что расходуется?</summary><p>Для облачного API введите его ключ. Для Ollama или LM Studio запустите сервер с моделью на Mac. Нажмите «Список моделей», выберите модель и нажмите «Проверить и подключить». На проверку уйдёт один короткий запрос.</p><p>Ответы, оценка реплик и сборка вики через ChatGPT используют квоту Codex. У других API свои тарифы. Локальная генерация обходится без облачной квоты. <a href="https://github.com/vvvivaldy/sufler-macos/blob/main/README.ru.md#как-выбрать-сервис-ответов" target="_blank" rel="noopener">Инструкция для всех сервисов</a> · <a href="https://chatgpt.com/codex/settings/usage" target="_blank" rel="noopener">Проверить лимиты</a></p></details>
+        <p><b>Другие подписки.</b> В «Подключение → Сменить сервис → Подписка» доступны Gemini через Antigravity, GitHub Copilot, Claude Code и Ollama Cloud.</p>
+        <details><summary>Вход по подписке, API и расходы</summary>
+          <p>Установите нужный клиент по ссылке в Суфлёре. Выполните в Терминале одну команду для своего сервиса — <code>agy login</code>, <code>copilot login</code>, <code>claude auth login</code> или <code>ollama signin</code>. Войдите в собственный аккаунт.</p>
+          <p>Во вкладке «API и локальные» можно ввести ключ DeepSeek, Gemini, Claude, OpenRouter или OpenAI, запустить Ollama, LM Studio или указать свой сервер.</p>
+          <p>Выберите модель и нажмите «Проверить и подключить». На проверку уйдёт один короткий запрос. Ответы, оценка реплик и сборка вики используют выбранный сервис. Проверьте у него лимиты и платный перерасход. При ошибке Суфлёр не переключается на API автоматически.</p>
+          <p><a href="https://github.com/vvvivaldy/sufler-macos/blob/main/README.ru.md#как-выбрать-сервис-ответов" target="_blank" rel="noopener">Инструкция для всех сервисов</a> · <a href="https://chatgpt.com/codex/settings/usage" target="_blank" rel="noopener">Лимиты ChatGPT</a></p>
+        </details>
         <a class="next" href="#test">Дальше <svg aria-hidden="true"><use href="#right"/></svg></a>
       </div>
     </article>
@@ -226,6 +231,11 @@
 <section class="wrap block" id="updates">
   <div class="section-title"><h2>Обновления</h2><a href="https://github.com/vvvivaldy/sufler-macos/releases" target="_blank" rel="noopener">Все релизы <svg aria-hidden="true"><use href="#out"/></svg></a></div>
   <div class="releases">
+    <article>
+      <div><a href="https://github.com/vvvivaldy/sufler-macos/releases/tag/v2.4.0">2.4.0</a><time datetime="2026-12-27">27 дек 2026</time></div>
+      <div><h3>Подключение по подписке</h3><p>Добавлены Gemini через Antigravity, GitHub Copilot, Claude Code и Ollama Cloud. Суфлёр показывает доступные лимиты и сохраняет прежний выбор сервиса.</p></div>
+      <a aria-label="Скачать версию 2.4.0 для Mac" href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.4.0/Sufler-2.4.0.dmg"><svg aria-hidden="true"><use href="#download"/></svg></a>
+    </article>
     <article>
       <div><a href="https://github.com/vvvivaldy/sufler-macos/releases/tag/v2.3.0">2.3.0</a><time datetime="2026-12-27">27 дек 2026</time></div>
       <div><h3>Выбор модели для ответов</h3><p>Оставьте подписку ChatGPT, подключите другой API или запустите модель на Mac. Один сервис отвечает за разговор, задания с экрана и вики.</p></div>

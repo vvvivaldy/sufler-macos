@@ -6,6 +6,7 @@ struct ProviderEditor: View {
     @State private var selection: Provider?
     @State private var draft: ProviderProfile
     @State private var key = ""
+    @State private var copied = false
     @State private var problem: String?
     @State private var models = [String]()
     @State private var showList = false
@@ -32,20 +33,39 @@ struct ProviderEditor: View {
         VStack(alignment: .leading, spacing: 16) {
             Heading("Сервис ответов", "Для разговора, вопросов с экрана и сборки вики") {}
             Tile {
+                Picker(
+                    "Способ подключения",
+                    selection: Binding(
+                        get: { selection?.plan ?? true },
+                        set: { subscription in
+                            let current = store.prefs.external?.provider
+                            if (current?.plan ?? true) == subscription {
+                                selection = current
+                            } else {
+                                selection = subscription ? nil : .deepSeek
+                            }
+                        })
+                ) {
+                    Text("Подписка").tag(true)
+                    Text("API и локальные").tag(false)
+                }.pickerStyle(.segmented).labelsHidden()
                 Picker("Сервис", selection: $selection) {
-                    Text("ChatGPT · подписка").tag(Optional<Provider>.none)
-                    Divider()
-                    ForEach(Provider.allCases) { provider in
+                    if selection?.plan ?? true { Text("ChatGPT · Codex").tag(Optional<Provider>.none) }
+                    ForEach((selection?.plan ?? true) ? Provider.plans : Provider.apiCases) { provider in
                         Text(provider == .compatible ? "Другой · OpenAI-совместимый" : provider.name)
                             .tag(Optional(provider))
                     }
                 }
                 .onChange(of: selection) { _, value in
                     key = ""
+                    copied = false
                     problem = nil
                     models = []
                     guard let value else { return }
-                    draft = store.prefs.savedProfiles?.last { $0.provider == value } ?? ProviderProfile(value)
+                    draft =
+                        store.prefs.external?.provider == value
+                        ? store.prefs.external ?? ProviderProfile(value)
+                        : store.prefs.savedProfiles?.last { $0.provider == value } ?? ProviderProfile(value)
                 }
                 Divider()
                 if let provider = selection {
@@ -59,9 +79,11 @@ struct ProviderEditor: View {
             }.disabled(busy)
             if let provider = selection {
                 Note(
-                    text: provider.local
-                        ? "Проверка отправит короткий пример локальному серверу. Для работы без облака выберите загруженную на Mac модель."
-                        : "Проверка отправит один короткий пример без ваших данных. Действует тариф сервера. Квота ChatGPT не расходуется. Ключ хранится в Связке ключей macOS.",
+                    text: provider.plan
+                        ? "Проверка отправит один пример без личных данных. Расходуется квота сервиса. Автоматического перехода на API нет."
+                        : provider.local
+                            ? "Проверка отправит короткий пример локальному серверу. Для работы без облака выберите загруженную на Mac модель."
+                            : "Проверка отправит один короткий пример без ваших данных. Действует тариф сервера. Квота ChatGPT не расходуется. Ключ хранится в Связке ключей macOS.",
                     icon: "lock")
             }
             if let problem {
@@ -94,7 +116,27 @@ struct ProviderEditor: View {
     }
 
     @ViewBuilder private func fields(_ provider: Provider) -> some View {
-        if provider == .compatible {
+        if provider.plan {
+            HStack {
+                if let url = provider.installURL { Link("Установить клиент ↗", destination: url) }
+                Spacer()
+                if let url = provider.usageURL { Link("Лимиты и оплата ↗", destination: url) }
+            }
+            HStack {
+                Text("Вход в Терминале").foregroundStyle(.secondary)
+                Text(provider.signIn).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                Spacer()
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(provider.signIn, forType: .string)
+                    copied = true
+                } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                }
+                .help("Скопировать команду для Терминала")
+            }
+            Text(planNote(provider)).font(.callout).fixedSize(horizontal: false, vertical: true)
+        } else if provider == .compatible {
             HStack {
                 TextField("Базовый адрес API, например https://example.com/v1", text: $draft.address)
                     .textFieldStyle(.roundedBorder)
@@ -118,7 +160,7 @@ struct ProviderEditor: View {
             Text(provider.local ? "Запустите сервер \(provider.name) на этом Mac · \(provider.base)" : provider.base)
                 .font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
         }
-        if provider != .ollama {
+        if !provider.plan && provider != .ollama {
             HStack {
                 SecureField(
                     saved != nil
@@ -136,14 +178,30 @@ struct ProviderEditor: View {
             Button("Список моделей") { start(check: false) }
                 .popover(isPresented: $showList, arrowEdge: .bottom) { catalog }
         }
-        Toggle("Передавать изображения выбранной области", isOn: $draft.images)
-            .toggleStyle(.switch).controlSize(.small)
+        if provider.cli == nil {
+            Toggle("Передавать изображения выбранной области", isOn: $draft.images)
+                .toggleStyle(.switch).controlSize(.small)
+        }
         Text(
             draft.images
                 ? "Включайте только для моделей с поддержкой изображений. Проверка тестирует текст."
                 : "Экран читается на Mac. Модель получит только текст, без изображений."
         )
         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func planNote(_ provider: Provider) -> String {
+        switch provider {
+        case .antigravity:
+            "Войдите в личный аккаунт Google. Суфлёр отключает дополнительные AI-кредиты для своих запросов в Antigravity."
+        case .copilot:
+            "Выберите доступную в Copilot модель GPT, Claude или Gemini. Проверьте бюджет дополнительных расходов в GitHub."
+        case .claudeCode:
+            "Используется установленный Claude Code с вашим входом по подписке. Чтобы избежать доплат, отключите платный перерасход в Claude."
+        case .ollamaCloud:
+            "Запустите Ollama и укажите облачную модель с окончанием :cloud или -cloud. Запросы уходят в облако. Могут расходоваться купленные кредиты."
+        default: ""
+        }
     }
 
     private var catalog: some View {
@@ -200,8 +258,10 @@ struct ProviderEditor: View {
                 }
                 let access = try await store.keys.resolve(profile, entered: key, needsModel: check)
                 try Task.checkCancellation()
+                let plan = access.planClient
                 if !check {
-                    let names = try await connection.models(access)
+                    let names: [String]
+                    if let plan { names = try await plan.models() } else { names = try await connection.models(access) }
                     try Task.checkCancellation()
                     models = names
                     search = ""
@@ -209,7 +269,25 @@ struct ProviderEditor: View {
                     return
                 }
                 let started = Date()
-                _ = try await connection.probe(access)
+                if selection == .ollama && Provider.cloudModel(access.profile.model) {
+                    throw Issue("Для облачной модели выберите «Подписка» → Ollama Cloud.")
+                }
+                if let plan {
+                    try await plan.probe()
+                } else if selection == .ollamaCloud {
+                    do {
+                        let answer = try await connection.probe(access)
+                        guard ["4", "4.", "четыре", "четыре."].contains(answer.clean.lowercased()) else {
+                            throw PlanProcess.invalid
+                        }
+                    } catch {
+                        throw Issue(
+                            "Ollama Cloud не вернула ожидаемый ответ. Запустите Ollama, проверьте ollama signin, модель и лимиты."
+                        )
+                    }
+                } else {
+                    _ = try await connection.probe(access)
+                }
                 let elapsed = -started.timeIntervalSinceNow
                 try Task.checkCancellation()
                 guard store.canChangeProvider else { throw Issue("Завершите текущую операцию.") }

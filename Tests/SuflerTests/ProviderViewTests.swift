@@ -43,6 +43,10 @@ final class ProviderViewTests: XCTestCase {
         let minimum = CGSize(width: 875, height: 605)
         try await capture(ContentView(store: store), name: "subscription", size: minimum)
         try await capture(ProviderEditor(store: store) { _ in }, name: "chatgpt")
+        for service in Provider.plans {
+            store.prefs.external = ProviderProfile(service)
+            try await capture(ProviderEditor(store: store) { _ in }, name: service.rawValue, dark: service == .copilot)
+        }
         var gemini = ProviderProfile(.gemini)
         gemini.images = true
         await store.selectProvider(try ProviderAccess(gemini, key: "synthetic"))

@@ -106,6 +106,8 @@ final class ProviderHTTP: Sendable {
                 guard let name = row["id"] as? String else { return nil }
                 id = name
             }
+            if provider == .ollamaCloud && !Provider.cloudModel(id) { return nil }
+            if provider == .ollama && Provider.cloudModel(id) { return nil }
             if provider == .openRouter {
                 let capabilities = row["architecture"] as? Object
                 if let outputs = capabilities?["output_modalities"] as? [String], !outputs.contains("text") {

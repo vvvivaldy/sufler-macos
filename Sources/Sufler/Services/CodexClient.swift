@@ -42,8 +42,8 @@ final class CodexClient {
 
     // Codex can enumerate mounted volumes even with tools disabled. Apply the
     // restriction to the subprocess only, before it executes any startup code.
-    static let launcher = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
-    static func restrictedArguments(_ binary: URL, home: URL) throws -> [String] {
+    nonisolated static let launcher = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
+    nonisolated static func restrictedArguments(_ binary: URL, home: URL) throws -> [String] {
         // Foundation can shorten /private/var to /var. Seatbelt uses the physical path.
         guard let physical = realpath(home.path, nil) else {
             throw Issue("Не удалось определить путь к домашней папке.")
@@ -239,6 +239,12 @@ final class CodexClient {
             finish()
         default: break
         }
+    }
+
+    func usage() async throws -> PlanUsage {
+        _ = try await connect()
+        try await verifyAccount()
+        return PlanUsage.codex(try await call("account/rateLimits/read", [:]))
     }
 
     private func verifyAccount() async throws {

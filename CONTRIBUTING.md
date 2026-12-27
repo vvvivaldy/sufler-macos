@@ -50,6 +50,10 @@ Set `SUFLER_REALTIME=1` alongside the fixture variables to feed audio at convers
 
 ### Model providers
 
+`swift test --filter PlanTests` uses temporary signed-out fixtures. It covers framed Copilot messages, both streaming JSON formats, source routing, account checks, interruption, limits and profile persistence. It uses Xcode’s `/usr/bin/python3` and no real credentials.
+
+For an optional signed-out smoke test, place unmodified `agy`, `copilot` and `claude` binaries and an empty `home/` in a temporary directory outside Documents, Desktop and Downloads. Set `SUFLER_UNSIGNED_CLI_DIR` to that directory. The test only checks sign-in failure. Record real authenticated checks separately and never commit client state, logs or credentials.
+
 `swift test --filter ProviderTests` checks request and stream formats without network access. To try real generation, start a local chat model that understands Russian. Replace the ID with the name returned by your server. Only 127.0.0.1 endpoints without credentials are allowed in these tests.
 
 ```bash
