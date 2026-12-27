@@ -17,13 +17,14 @@ private enum Edit: Identifiable {
 struct LibraryView: View {
     @ObservedObject var store: SessionStore
     @State private var edit: Edit?
+    @State private var filter = ""
     @State private var remove: String?
     @State private var toDelete: Material?
     @State private var targeted = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 19) {
-            Heading("Материалы", "Суфлёр сначала ищет ответ в выбранной подборке") {
+        VStack(alignment: .leading, spacing: 15) {
+            Heading("Материалы", "Выберите подборку для разговора и вопросов с экрана") {
                 Button {
                     edit = .newBox
                 } label: {
@@ -41,10 +42,11 @@ struct LibraryView: View {
                 Spacer()
             } else {
                 HStack {
+                    Text("Подборка").font(.body.weight(.medium))
                     Picker("Подборка", selection: $store.prefs.setID) {
                         Text("Без материалов").tag(UUID?.none)
-                        ForEach(store.boxes) { b in Text(b.title).tag(Optional(b.id)) }
-                    }.frame(maxWidth: 385)
+                        ForEach(store.boxes) { b in Text("\(b.title) (\(b.materials.count))").tag(Optional(b.id)) }
+                    }.labelsHidden().frame(maxWidth: 385, alignment: .leading)
                     Spacer()
                     if let box = store.selected {
                         Menu {
@@ -66,7 +68,7 @@ struct LibraryView: View {
                             Button {
                                 importFiles(into: box.id)
                             } label: {
-                                Label("Добавить файлы", systemImage: "doc.badge.plus")
+                                Label("Файлы и папки", systemImage: "folder.badge.plus")
                             }.buttonStyle(ActionStyle())
                             Button {
                                 edit = .note(box.id, nil)
@@ -74,9 +76,12 @@ struct LibraryView: View {
                                 Label("Вставить текст", systemImage: "text.alignleft")
                             }.buttonStyle(ActionStyle())
                         }
-                        Text("Или перетащите PDF, DOCX, PPTX, TXT, MD, CSV, TSV или RTF").font(.callout)
+                        Text("Перетащите папку или файлы PDF, DOCX, PPTX, TXT, MD, CSV, TSV, RTF").font(.callout)
                             .foregroundStyle(.secondary)
-                    }.padding(.vertical, 24).frame(maxWidth: .infinity)
+                        if let report = store.importReport {
+                            Text(report).font(.callout.weight(.medium)).foregroundStyle(Color.sea)
+                        }
+                    }.padding(.vertical, 14).frame(maxWidth: .infinity)
                         .background(Color.sea.opacity(targeted ? 0.14 : 0.04), in: RoundedRectangle(cornerRadius: 16))
                         .overlay(
                             RoundedRectangle(cornerRadius: 16).strokeBorder(
@@ -91,9 +96,13 @@ struct LibraryView: View {
                             targeted = $0
                         }
                     if !box.materials.isEmpty {
+                        WikiStatus(store: store, shelf: store.shelf, box: box)
+                        if box.materials.count > 8 {
+                            TextField("Найти по названию", text: $filter).textFieldStyle(.roundedBorder)
+                        }
                         ScrollView {
                             LazyVStack(spacing: 0) {
-                                ForEach(box.materials) { file in
+                                ForEach(visible(box)) { file in
                                     HStack {
                                         Button {
                                             edit = .note(box.id, file)
@@ -109,7 +118,7 @@ struct LibraryView: View {
                                             Image(systemName: "trash")
                                         }
                                         .buttonStyle(.borderless).foregroundStyle(.secondary).help("Удалить")
-                                    }.padding(.vertical, 12).padding(.horizontal, 4)
+                                    }.padding(.vertical, 9).padding(.horizontal, 4)
                                     Divider()
                                 }
                             }
@@ -119,7 +128,7 @@ struct LibraryView: View {
                     }
                     Note(
                         text:
-                            "Сохраняется копия текста. Изменения в исходном файле не синхронизируются. При ответе выбранные фрагменты могут передаваться в ChatGPT."
+                            "Копии текста хранятся на Mac. Исходные файлы не меняются. При ответе подходящие фрагменты передаются в ChatGPT."
                     )
                 } else {
                     Empty(
@@ -129,6 +138,7 @@ struct LibraryView: View {
                 }
             }
         }.page().disabled(store.locked)
+            .onChange(of: store.prefs.setID) { _, _ in filter = "" }
             .sheet(item: $edit) { item in EditSheet(store: store, edit: item) }
             .alert(remove ?? "Удалить?", isPresented: Binding(get: { remove != nil }, set: { if !$0 { remove = nil } }))
         {
@@ -147,11 +157,20 @@ struct LibraryView: View {
         }
     }
 
+    private func visible(_ box: CollectionBox) -> [Material] {
+        let term = filter.clean
+        if box.materials.count <= 8 || term.isEmpty { return box.materials }
+        return box.materials.filter { $0.name.localizedCaseInsensitiveContains(term) }
+    }
+
     private func importFiles(into id: UUID) {
         let picker = NSOpenPanel()
         picker.allowsMultipleSelection = true
-        picker.canChooseDirectories = false
-        picker.allowedContentTypes = DocumentReader.extensions.compactMap { UTType(filenameExtension: $0) }
+        picker.canChooseDirectories = true
+        picker.canChooseFiles = true
+        picker.resolvesAliases = false
+        picker.allowedContentTypes = [.folder] + DocumentReader.extensions.compactMap { UTType(filenameExtension: $0) }
+        picker.message = "Выберите файлы или папки с документами. Вложенные папки тоже будут прочитаны."
         picker.prompt = "Добавить"
         if picker.runModal() == .OK { store.importFiles(picker.urls, into: id) }
     }

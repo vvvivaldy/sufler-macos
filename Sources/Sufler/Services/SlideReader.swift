@@ -110,7 +110,8 @@ enum SlideReader {
                 rows.append((line, box))
             }
         }
-        let content = document(rows, height: CGFloat(frame.height))
+        let pageRows = excludingBadges(rows, size: CGSize(width: frame.width, height: frame.height))
+        let content = document(pageRows, height: CGFloat(frame.height))
         let text = String(ScreenPage.content(content.joined(separator: "\n")).prefix(4800))
         var page = ScreenPage(text: text, image: jpeg(frame))
         if !uncertain.isEmpty {
@@ -138,6 +139,29 @@ enum SlideReader {
             }
         }
         return page
+    }
+
+    /// Small participant names and toolbar chips can come and go around a
+    /// stationary document. Require a clear gap and a second, larger text block.
+    /// Keep quantities, conditions, options and questions even at the edge.
+    static func excludingBadges(_ rows: [(String, CGRect)], size: CGSize) -> [(String, CGRect)] {
+        let prompts = rows.filter { text, box in
+            text.count >= 6 && (text.hasSuffix("?") || ScreenPage.startsTask(text))
+        }.map(\.1)
+        guard !prompts.isEmpty else { return rows }
+        let h = prompts.map(\.height).sorted()[prompts.count / 2]
+        let body = prompts.reduce(CGRect.null) { $0.union($1) }
+        return rows.filter { text, box in
+            guard box.height < h * 0.80, text.count <= 45,
+                  box.maxY < body.minY - 2.5 * h || box.minY > body.maxY + 2.5 * h ||
+                    box.minX > body.maxX + h * 5 || box.maxX < body.minX - h * 5,
+                  box.midY < size.height * 0.17 || box.midY > size.height * 0.83 ||
+                    box.midX > size.width * 0.84 || box.midX < size.width * 0.16,
+                  !text.contains(where: { $0.isNumber || "?!:;=+%≥≤<>()".contains($0) }),
+                  !text.hasSuffix("."), !ScreenPage.startsTask(text), !ScreenPage.visual(text),
+                  text.split(whereSeparator: \.isWhitespace).count <= 5 else { return true }
+            return false
+        }
     }
 
     /// The ribbon is a dense strip of controls separated from the page

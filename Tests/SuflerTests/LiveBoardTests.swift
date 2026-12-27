@@ -86,6 +86,18 @@ final class LiveBoardTests: XCTestCase {
         }
         XCTAssertEqual(scheduled.count, 2, "Движение около текста не должно блокировать распознавание")
         XCTAssertEqual(scheduled.last?.map(\.number), [2, 3])
+        let caption = NSTextField(labelWithString: "Другой участник")
+        caption.font = NSFont.systemFont(ofSize: 13)
+        caption.textColor = .white
+        caption.frame = CGRect(x: 12, y: 9, width: 140, height: 24)
+        tile.addSubview(caption)
+        window.display()
+        try await Task.sleep(nanoseconds: 950_000_000)
+        XCTAssertEqual(scheduled.count, 2, "Имя участника рядом со слайдом не должно повторно отправить список")
+        caption.stringValue = "Новый участник"
+        window.display()
+        try await Task.sleep(nanoseconds: 950_000_000)
+        XCTAssertEqual(scheduled.count, 2, "Смена участника не меняет вопрос")
         labels[1].stringValue = "Какова сумма 140 и 28?"
         window.display()
         try await wait("Пропущено исправление одной цифры") { scheduled.last?.first?.text.contains("28") == true }
@@ -106,6 +118,7 @@ final class LiveBoardTests: XCTestCase {
             scheduled.last?.first?.text.contains("реку") == true
         }
         XCTAssertEqual(scheduled.count, 5)
+        XCTAssertFalse(scheduled.last?.first?.text.contains("участник") == true)
     }
 
     /// The optional speech fixture contains only a synthetic question.

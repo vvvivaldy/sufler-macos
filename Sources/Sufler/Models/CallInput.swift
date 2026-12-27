@@ -150,7 +150,7 @@ struct ScreenPage {
         pattern.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil
     }
 
-    private static func startsTask(_ row: String) -> Bool {
+    static func startsTask(_ row: String) -> Bool {
         let start = String(row.prefix(100)).normalized
         return matches(task, start) || start.hasPrefix("что ") || ["кто", "что", "как", "где", "когда", "чем", "зачем"].contains(start)
             || QuestionGate.detect(start.replacingOccurrences(of: "?", with: ""))

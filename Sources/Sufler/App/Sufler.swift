@@ -47,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let store else { return .terminateNow }
-        if store.active {
+        if store.active || store.importing {
             store.onFinish = { NSApp.reply(toApplicationShouldTerminate: true) }
             store.stop()
             return .terminateLater

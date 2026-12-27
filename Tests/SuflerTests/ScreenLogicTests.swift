@@ -177,3 +177,19 @@ extension ScreenLogicTests {
         XCTAssertNil(ScreenPage(text: "Тема лекции\nИстория развития\nкомпании").question)
     }
 }
+
+extension ScreenLogicTests {
+    func testPeripheralBadgesDoNotDropConditionsOrOptions() {
+        let prompt = CGRect(x: 130, y: 180, width: 280, height: 25)
+        let badge = CGRect(x: 680, y: 18, width: 110, height: 11)
+        let size = CGSize(width: 840, height: 420)
+        let question = "Сколько заплатим за весь заказ?"
+        for text in ["15 штук по 25 рублей", "Скидка 20%", "б) Пятьсот", "Назовите город",
+                     "Что делать?", "x = 3", "Всего 10."] {
+            let rows = SlideReader.excludingBadges([(question, prompt),(text, badge)], size: size)
+            XCTAssertEqual(rows.map(\.0), [question, text])
+        }
+        let rows = SlideReader.excludingBadges([(question, prompt),("Олег Петров", badge)], size: size)
+        XCTAssertEqual(rows.map(\.0), [question])
+    }
+}

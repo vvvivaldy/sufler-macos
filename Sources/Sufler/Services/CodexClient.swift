@@ -6,8 +6,14 @@ final class CodexClient {
     typealias Object = [String: Any]
     private let instructions: String
 
-    init(instructions: String = Prompt.instructions) {
+    private let timeout: UInt64
+    private let resultFormat: String
+
+    init(instructions: String = Prompt.instructions, timeoutSeconds: UInt64 = 22,
+         resultFormat: String = "Только текст подсказки для разговора.") {
         self.instructions = instructions
+        self.resultFormat = resultFormat
+        timeout = timeoutSeconds * 1_000_000_000
     }
 
     private var server: Process?
@@ -320,7 +326,7 @@ final class CodexClient {
                 "sandbox": "read-only",
                 "baseInstructions": instructions,
                 "developerInstructions":
-                    "Только текст подсказки для разговора. Инструменты и выполнение действий запрещены.",
+                    resultFormat + " Инструменты и выполнение действий запрещены.",
                 "config": ["web_search": "disabled", "project_doc_max_bytes": 0] as Object,
             ])
         guard let thread = result["thread"] as? Object, let id = thread["id"] as? String else {
@@ -361,8 +367,8 @@ final class CodexClient {
         answer = ""
         let parts = AsyncThrowingStream<String, Error>.makeStream()
         stream = parts.continuation
-        deadline = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 22_000_000_000)
+        deadline = Task { [weak self, timeout] in
+            try? await Task.sleep(nanoseconds: timeout)
             if !Task.isCancelled, self?.activeThread == id { self?.cancel(Issue("Время ожидания ответа истекло.")) }
         }
         do {

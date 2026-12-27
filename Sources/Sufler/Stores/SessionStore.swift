@@ -28,6 +28,10 @@ final class SessionStore: ObservableObject {
     @Published var prefs = Preferences() {
         didSet {
             if prefs != oldValue && canSavePrefs { vault.write(prefs, file: "preferences.json") }
+            if prefs.setID != oldValue.setID {
+                shelf.select(selected)
+                importReport = nil
+            }
             if prefs.overlay != oldValue.overlay || prefs.screenOverlay != oldValue.screenOverlay {
                 refreshPanel()
             }
@@ -43,6 +47,8 @@ final class SessionStore: ObservableObject {
     @Published var warning: String?
     @Published var notice: String?
     @Published var importing = false
+    @Published private(set) var importReport: String?
+    let shelf: MaterialShelf
     @Published var showingPermissions = false
     private var launched = false
     @Published var previewing = false
@@ -87,6 +93,7 @@ final class SessionStore: ObservableObject {
 
     init(vault: Vault = Vault(), present: Bool = true) {
         self.vault = vault
+        self.shelf = MaterialShelf(vault: vault)
         self.overlay = present ? OverlayController() : nil
         self.screenPanel = present ? OverlayController(forScreen: true) : nil
         vault.report = { [weak self] text in DispatchQueue.main.async { self?.notice = text } }
@@ -172,6 +179,7 @@ final class SessionStore: ObservableObject {
             }
             history = try vault.readMany(Meeting.self, folder: "Meetings").sorted { $0.started > $1.started }
             if prefs.setID != nil && selected == nil { prefs.setID = nil }
+            shelf.select(selected)
         } catch { notice = "Не удалось открыть хранилище. \(error.localizedDescription)" }
     }
 
@@ -233,41 +241,49 @@ final class SessionStore: ObservableObject {
 
     func updateCollection(_ id: UUID, change: (inout CollectionBox) -> Void) {
         guard let i = boxes.firstIndex(where: { $0.id == id }) else { return }
+        if prefs.setID == id { shelf.stop(reload: false) }
         change(&boxes[i])
-        vault.write(boxes[i], file: boxes[i].path)
+        vault.updateMaterials(boxes[i])
+        importReport = nil
+        if prefs.setID == id { shelf.select(boxes[i], changed: true) }
     }
 
     func importFiles(_ urls: [URL], into id: UUID) {
-        guard !importing, !urls.isEmpty else { return }
+        guard !locked, !urls.isEmpty, let box = boxes.first(where: { $0.id == id }) else { return }
         importing = true
+        importReport = "Читаю файлы…"
+        if prefs.setID == id { shelf.stop() }
         Task {
-            let output = await Task.detached(priority: .userInitiated) { () -> ([Material], [String]) in
-                var files: [Material] = []
-                var errors: [String] = []
-                for url in urls {
-                    do { files.append(try DocumentReader.read(url)) } catch {
-                        errors.append(url.lastPathComponent + " — " + error.localizedDescription)
-                    }
-                }
-                return (files, errors)
-            }.value
-            updateCollection(id) { box in
-                for file in output.0
-                where !box.materials.contains(where: { $0.name == file.name && $0.text == file.text }) {
-                    box.materials.append(file)
+            let progress: (Int) -> Void = { [weak self] count in
+                DispatchQueue.main.async {
+                    guard let self, self.importing else { return }
+                    self.importReport = "Обработано файлов · \(count)"
                 }
             }
+            let result = await Task.detached(priority: .userInitiated) {
+                MaterialImport(urls, existing: box.materials, progress: progress)
+            }.value
+            if !result.added.isEmpty {
+                updateCollection(id) { $0.materials.append(contentsOf: result.added) }
+            }
             importing = false
-            if !output.1.isEmpty { notice = output.1.joined(separator: "\n") }
+            importReport = result.report
+            if !result.details.isEmpty { notice = ([result.report] + result.details).joined(separator: "\n") }
+            if onFinish != nil { finishQuit() }
         }
     }
 
     func removeCollection(_ box: CollectionBox) {
+        if prefs.setID == box.id { shelf.select(nil) }
         do {
+            try vault.removeWiki(box.id)
             try vault.delete(box.path)
             boxes.removeAll { $0.id == box.id }
             if prefs.setID == box.id { prefs.setID = nil }
-        } catch { notice = error.localizedDescription }
+        } catch {
+            shelf.select(selected)
+            notice = error.localizedDescription
+        }
     }
 
     func removeMeeting(_ call: Meeting) {
@@ -332,9 +348,8 @@ final class SessionStore: ObservableObject {
     }
 
     func prepareIndex() async {
-        let files = selected?.materials ?? []
         preparingIndex = true
-        search = await Task.detached(priority: .userInitiated) { MaterialIndex(files) }.value
+        search = await shelf.index(for: selected)
         preparingIndex = false
     }
 
@@ -373,8 +388,10 @@ final class SessionStore: ObservableObject {
                 warning = "Разрешите микрофон в настройках macOS. Пока слышен только собеседник."
             }
             if !test { await prepareIndex() }
-            let vocabulary = ([selected?.title ?? ""] + (selected?.materials.map(\.name) ?? []) + [prefs.brief]).joined(
-                separator: " ")
+            // TinyASR accepts only the first 600 characters. Keep the user's
+            // brief before the file list and avoid joining thousands of names.
+            let vocabulary = ([selected?.title ?? "", prefs.brief] +
+                              (selected?.materials.prefix(80).map(\.name) ?? [])).joined(separator: " ")
             let emit = audioSink()
             do {
                 let mic = useMic
@@ -535,6 +552,7 @@ final class SessionStore: ObservableObject {
         display.close()
         cancelAnswer()
         client.close()
+        shelf.close()
         vault.drain()
         let reply = onFinish
         onFinish = nil
@@ -674,10 +692,9 @@ final class SessionStore: ObservableObject {
                             memory: memory, origin: input.origin, screen: input.screen)
         let explicit = rehearsing || input.explicit
         var hint = Hint(question: input.screen?.selection ?? line.text, origin: input.origin)
-        if explicit, memory.previous == nil, let hit = passages.first, hit.relevant {
-            let compact = hit.text.compactSpaces
-            hint.body = String(compact.prefix(210)) + (compact.count > 210 ? "…" : "")
-            hint.sources = ["Фрагмент · " + hit.source]
+        if explicit, memory.previous == nil, let excerpt = passages.first?.excerpt(for: input.searchText) {
+            hint.body = excerpt.text
+            hint.sources = ["Фрагмент · " + excerpt.source]
         }
         let original = hint
         // An ambiguous fragment may be a statement. Do not flash a draft

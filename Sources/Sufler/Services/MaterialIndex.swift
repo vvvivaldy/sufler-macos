@@ -4,33 +4,119 @@ struct Passage: Equatable {
     let source: String
     let text: String
     let relevant: Bool
+
+    /// A sparse semantic hit is a candidate, not enough to show an answer.
+    /// Require visible overlap in a short, unmodified original excerpt.
+    func excerpt(for question: String) -> Passage? {
+        guard relevant else { return nil }
+        let terms = Set(MaterialIndex.tokens(question).filter { $0.count >= 4 && $0.contains(where: \.isLetter) })
+        guard !terms.isEmpty else { return nil }
+        let best = text.components(separatedBy: .newlines).map { line -> (String, Int) in
+            let part = line.compactSpaces
+            let short = String(part.prefix(200))
+            let overlap = Set(MaterialIndex.tokens(short)).intersection(terms).count
+            return (short + (part.count > 200 ? "…" : ""), overlap)
+        }.max { $0.1 < $1.1 }
+        guard let best, best.1 >= min(2, terms.count) else { return nil }
+        return Passage(source: source, text: best.0, relevant: true)
+    }
 }
 
 struct MaterialIndex {
     private struct Chunk {
         let name: String
         let text: String
-        let counts: [String: Int]
-        let length: Double
     }
-    private var chunks: [Chunk] = []
-    private var occurrences: [String: Int] = [:]
-    private var avgLength = 1.0
 
-    init(_ files: [Material] = []) {
-        var length = 0.0
-        for file in files {
-            let name = String(file.name.prefix(120))
-            let title = Self.tokens(name)
-            for section in Self.sections(file.text) {
-                let words = Self.tokens(section) + title
-                let counts = words.reduce(into: [String: Int]()) { $0[$1, default: 0] += 1 }
-                for key in counts.keys { occurrences[key, default: 0] += 1 }
-                chunks.append(Chunk(name: name, text: section, counts: counts, length: Double(words.count)))
-                length += Double(words.count)
+    private struct Hit {
+        let index: Int
+        let weight: Double
+    }
+
+    private var chunks: [Chunk] = []
+    private var original: [String: [Hit]] = [:]
+    private var semantic: [String: [Hit]] = [:]
+    private var related: [Int: [Int]] = [:]
+    private var conflicting: [Int: [Int]] = [:]
+
+    init(_ files: [Material] = [], wiki: WikiBook = WikiBook()) {
+        self.init(library: MaterialLibrary(files), wiki: wiki)
+    }
+
+    init(library: MaterialLibrary, wiki: WikiBook = WikiBook()) {
+        // BM25 length normalisation and IDF only depend on the collection.
+        // Store their product once. A query visits only matching postings.
+        var lengths: [Double] = []
+        var anchors: [String: Int] = [:]
+        for part in library.parts {
+            if Task.isCancelled { return }
+            let title = Self.tokens(part.name)
+            let start = chunks.count
+            for section in part.sections {
+                let index = chunks.count
+                chunks.append(Chunk(name: part.name, text: section))
+                let tokens = Self.tokens(section) + title
+                lengths.append(Double(tokens.count))
+                let counts = tokens.reduce(into: [String: Int]()) { $0[$1, default: 0] += 1 }
+                for (term, tf) in counts {
+                    original[term, default: []].append(Hit(index: index, weight: Double(tf)))
+                }
+            }
+            guard let page = wiki.notes[part.id], page.id == part.id, page.revision == part.revision,
+                  part.sections.indices.contains(page.anchor) else { continue }
+            let anchor = start + page.anchor
+            anchors[part.id] = anchor
+            // The LLM supplies alternative phrasings and concepts, never
+            // the answer itself. A match always points at original text.
+            let words = Set(Self.tokens(page.words))
+            for term in Self.features(words) {
+                semantic[term, default: []].append(Hit(index: anchor, weight: 1))
             }
         }
-        avgLength = max(1, length / Double(max(1, chunks.count)))
+        // A topic can connect facts that have no common wording with
+        // the question. Use the synthesis for routing, original text for proof.
+        for group in wiki.syntheses.values {
+            let ids = group.members.compactMap { anchors[$0] }
+            guard ids.count == group.members.count, !ids.isEmpty else { continue }
+            for i in ids {
+                if ids.count <= 8 { related[i] = ids }
+                if !group.conflict.isEmpty { conflicting[i] = ids }
+            }
+            for term in Self.features(Set(Self.tokens(group.summary + " " + group.conflict))) {
+                for id in ids { semantic[term, default: []].append(Hit(index: id, weight: 0.26)) }
+            }
+        }
+        let mean = max(1, lengths.reduce(0, +) / Double(max(1, lengths.count)))
+        let total = chunks.count
+        func idf(_ n: Int, of count: Int) -> Double {
+            log(1 + (Double(count - n) + 0.5) / (Double(n) + 0.5))
+        }
+        for term in original.keys {
+            let hits = original[term]!
+            let scale = idf(hits.count, of: total) * (term.hasPrefix("=") ? 0.6 : 1)
+            original[term] = hits.map { hit in
+                let norm = 1.2 * (0.25 + 0.75 * lengths[hit.index] / mean)
+                return Hit(index: hit.index, weight: scale * hit.weight * 2.2 / (hit.weight + norm))
+            }
+        }
+        for term in semantic.keys {
+            let hits = semantic[term]!
+            var unique: [Int: Double] = [:]
+            for hit in hits { unique[hit.index] = max(unique[hit.index] ?? 0, hit.weight) }
+            let scale = idf(unique.count, of: anchors.count) * (term.hasPrefix("~") ? 0.48 : 0.86)
+            semantic[term] = unique.map { Hit(index: $0.key, weight: scale * $0.value) }
+        }
+    }
+
+    // Prefix features add light inflection tolerance to the model's aliases.
+    // Quantities, codes and prices must be present in the primary source.
+    private static func features(_ words: Set<String>) -> Set<String> {
+        var result = Set<String>()
+        for term in words where term.count > 2 && term.allSatisfy(\.isLetter) {
+            result.insert(term)
+            if term.count >= 5 { result.insert("~" + term.prefix(5)) }
+        }
+        return result
     }
 
     private static let stop: Set<String> = Set(
@@ -95,27 +181,55 @@ struct MaterialIndex {
         return result
     }
 
-    /// BM25 with less weight for context and expanded terms.
     func search(_ question: String, context: String = "", limit: Int = 4) -> [Passage] {
-        guard !chunks.isEmpty else { return [] }
+        guard !chunks.isEmpty, limit > 0 else { return [] }
         let query = Set(Self.tokens(question))
         let secondary = Set(Self.tokens(String(context.suffix(360)))).subtracting(query)
-        let terms = query.union(secondary)
-        var scored: [(Int, Double)] = []
-        for (i, c) in chunks.enumerated() {
-            var score = 0.0
-            for term in terms {
-                guard let count = c.counts[term], let n = occurrences[term] else { continue }
-                let idf = log(1 + (Double(chunks.count - n) + 0.5) / (Double(n) + 0.5))
-                let tf = Double(count)
-                let weight = (term.hasPrefix("=") ? 0.6 : 1.0) * (query.contains(term) ? 1.0 : 0.22)
-                score += weight * idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * c.length / avgLength))
-            }
-            if score > 0 || chunks.count <= limit { scored.append((i, score)) }
+        var scores = [Double](repeating: 0, count: chunks.count)
+        var matches: [Int] = []
+        func add(_ id: Int, _ amount: Double) {
+            if scores[id] == 0 { matches.append(id) }
+            scores[id] += amount
         }
-        return scored.sorted { $0.1 == $1.1 ? $0.0 < $1.0 : $0.1 > $1.1 }.prefix(limit).map { i, score in
-            let c = chunks[i]
-            return Passage(source: c.name, text: c.text, relevant: score > 0)
+        func collect(_ terms: Set<String>, weight: Double) {
+            for term in terms {
+                for hit in original[term] ?? [] { add(hit.index, hit.weight * weight) }
+            }
+            if !semantic.isEmpty {
+                for term in Self.features(terms) {
+                    for hit in semantic[term] ?? [] { add(hit.index, hit.weight * weight) }
+                }
+            }
+        }
+        collect(query, weight: 1)
+        // Expand only from the strongest direct hit, before considering
+        // dialogue context. Do not cascade through unrelated topics.
+        if !related.isEmpty, let first = matches.max(by: {
+            scores[$0] == scores[$1] ? $0 > $1 : scores[$0] < scores[$1]
+        }), let neighbors = related[first] {
+            for id in neighbors where id != first { add(id, scores[first] * 0.18) }
+        }
+        collect(secondary, weight: 0.22)
+        if chunks.count <= limit {
+            for i in chunks.indices where scores[i] == 0 { matches.append(i) }
+        }
+        // Keep only the best few instead of sorting every document.
+        var best: [Int] = []
+        for i in matches {
+            if best.count == limit, let last = best.last,
+               scores[last] > scores[i] || (scores[last] == scores[i] && last < i) { continue }
+            let rank = best.firstIndex { scores[$0] < scores[i] || (scores[$0] == scores[i] && i < $0) }
+            best.insert(i, at: rank ?? best.count)
+            if best.count > limit { best.removeLast() }
+        }
+        if limit > 1, let first = best.first, scores[first] > 0, let group = conflicting[first],
+           let alternate = group.filter({ $0 != first }).max(by: { scores[$0] < scores[$1] }),
+           !best.contains(alternate) {
+            if best.count == limit { best.removeLast() }
+            best.append(alternate)
+        }
+        return best.map { i in
+            Passage(source: chunks[i].name, text: chunks[i].text, relevant: scores[i] > 0)
         }
     }
 }
