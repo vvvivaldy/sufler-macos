@@ -131,7 +131,8 @@ final class ScreenStreamTests: XCTestCase {
         XCTAssertFalse(pages.dropFirst(baseline).contains { $0.text.contains("111") })
         XCTAssertEqual(pages.last?.question, "Какой океан самый большой на Земле?")
         second.removeFromSuperview()
-        if ProcessInfo.processInfo.environment["SUFLER_LIVE_STREAM"] == "1" {
+        if ProcessInfo.processInfo.environment["SUFLER_LIVE_STREAM"] == "1" ||
+            ProcessInfo.processInfo.environment["SUFLER_LOCAL_API"] != nil {
             try await exerciseLiveSession(display, question: question, window: window)
         }
         display.close()
@@ -145,10 +146,14 @@ final class ScreenStreamTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = SessionStore(vault: Vault(root: root), present: false)
         defer { store.finishQuit(); try? FileManager.default.removeItem(at: root) }
-        store.prefs.model = "gpt-6.1-terra"
-        await store.connect()
-        try await store.client.preflight(model: store.prefs.model)
-        store.prefs.fast = true
+        if ProcessInfo.processInfo.environment["SUFLER_LOCAL_API"] != nil {
+            await store.selectProvider(try ProviderLiveTests.local())
+        } else {
+            store.prefs.model = "gpt-6.1-terra"
+            await store.connect()
+            store.prefs.fast = true
+        }
+        try await store.client.preflight(model: store.prefs.answerModel)
         store.beginMeeting()
         display.onPage = { [weak store] page in
             print("Live OCR:", page.text)

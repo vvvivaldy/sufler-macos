@@ -45,7 +45,7 @@ struct ReadingCueEditor: View {
                 TextField("Например, «Так, я зачитываю наш вопрос»", text: $sample)
                     .textFieldStyle(.roundedBorder).accessibilityLabel("Проверить фразу")
                 if sample.clean.isEmpty {
-                    Note(text: "Введите реплику как в разговоре. Проверка работает без микрофона и ChatGPT.")
+                    Note(text: "Введите реплику как в разговоре. Проверка работает без микрофона и запросов к ИИ.")
                 } else if let rest = ReadingCue(phrases: saved).remainder(sample) {
                     Label(rest.isEmpty ? "Фраза сработает. Жду вопрос до 10 секунд." : "Вопрос для ответа — \(rest)",
                           systemImage: "checkmark.circle.fill")

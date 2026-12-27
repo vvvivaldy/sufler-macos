@@ -46,7 +46,8 @@ final class SoundTests: XCTestCase {
         guard let path = env["SUFLER_SAMPLE_DIR"] else {
             throw XCTSkip("Set SUFLER_SAMPLE_DIR for the two-channel voice test")
         }
-        let live = env["SUFLER_LIVE_TEST"] == "1"
+        let local = env["SUFLER_LOCAL_API"] != nil ? try ProviderLiveTests.local() : nil
+        let live = local != nil || env["SUFLER_LIVE_TEST"] == "1"
         let realtime = env["SUFLER_REALTIME"] == "1"
         let inputs = URL(fileURLWithPath: path)
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -67,7 +68,7 @@ final class SoundTests: XCTestCase {
         store.boxes = [box]
         store.prefs.setID = box.id
         if live {
-            await store.connect()
+            if let local { await store.selectProvider(local) } else { await store.connect() }
             XCTAssertTrue(store.connected)
         }
         await store.prepareIndex()

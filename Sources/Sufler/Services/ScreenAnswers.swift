@@ -9,8 +9,6 @@ protocol ScreenAnswerClient: AnyObject {
     func close()
 }
 
-extension CodexClient: ScreenAnswerClient {}
-
 /// Independent of the speech queue. Only the current slide can add work.
 /// A request already producing other unchanged answers may finish, but no
 /// outdated item can be displayed or written to history.
@@ -30,8 +28,8 @@ final class ScreenAnswers {
 
     private let client: ScreenAnswerClient
 
-    init(client: ScreenAnswerClient? = nil) {
-        self.client = client ?? CodexClient(instructions: ScreenBatch.instructions)
+    init(client: ScreenAnswerClient) {
+        self.client = client
     }
 
     private var warmup: Task<Void, Never>?

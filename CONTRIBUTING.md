@@ -18,7 +18,7 @@ Run `swift test` after `./script/prepare.sh`. The default suite makes no model r
 | --- | --- |
 | Voice commands and pause behavior | `swift test --filter 'ReadingCueTests|PauseTests|ScreenLogicTests'` |
 | Restricted child process access to temporary files | `SUFLER_SANDBOX_TEST=1 swift test --filter PermissionTests` |
-| SwiftUI snapshots | `SUFLER_SNAPSHOTS=1 swift test --filter 'LayoutTests|WikiViewTests|ReadingCueTests'`. Use a graphical session. Temporary windows may appear. Images go to `.build/`. |
+| SwiftUI snapshots | `SUFLER_SNAPSHOTS=1 swift test --filter 'LayoutTests|WikiViewTests|ReadingCueTests|ProviderViewTests'`. Use a graphical session. Temporary windows may appear. Images go to `.build/`. |
 | Capture and OCR | `SUFLER_STREAM_TEST=1 swift test --filter 'ScreenStreamTests|LiveBoardTests'`. Uses test windows in the current process. Covers typing, moving tiles, lists, corrections, disappearance, and pause. |
 | Wiki quality and local speed | Follow the [two benchmark steps](README.md#wiki-benchmark) in order. The first uses quota. The second runs offline. |
 
@@ -48,11 +48,23 @@ SUFLER_TRIGGER_DIR="$PWD/.build/voices" SUFLER_SPEECH_FIXTURE="$PWD/.build/voice
 
 Set `SUFLER_REALTIME=1` alongside the fixture variables to feed audio at conversation speed. To test custom triggers alone, run `SUFLER_TRIGGER_DIR="$PWD/.build/voices" swift test --filter ReadingCueTests.testSpokenCues`.
 
+### Model providers
+
+`swift test --filter ProviderTests` checks request and stream formats without network access. To try real generation, start a local chat model that understands Russian. Replace the ID with the name returned by your server. Only 127.0.0.1 endpoints without credentials are allowed in these tests.
+
+```bash
+SUFLER_LOCAL_API=http://127.0.0.1:11434/v1 SUFLER_LOCAL_MODEL=qwen3:4b-instruct swift test --filter ProviderLiveTests.testLocal
+```
+
+With the same two variables, set `SUFLER_STREAM_TEST=1` and `SUFLER_SAMPLE_DIR="$PWD/.build/voices"` to run `swift test --filter 'SoundTests.testSimulatedCall|ScreenStreamTests.testNativeStream'` using the fixtures above. A llama.cpp server supporting both Messages and Chat Completions also accepts `SUFLER_LLAMA_FORMATS=1` for the local wire-format check. This exercises the clients without contacting the vendors. To test synthetic key storage and deletion in an isolated Keychain service, run `SUFLER_KEYCHAIN_TEST=1 swift test --filter ProviderLiveTests.testKeychainLifecycle`.
+
+`SUFLER_REDIRECT_TEST=1` exercises a temporary loopback HTTP redirect using a dummy key. `SUFLER_CATALOG_TEST=1` reads the public OpenRouter catalog without credentials. Both are part of `ProviderLiveTests`.
+
 ### Live model checks
 
 The following flags use your ChatGPT quota. Use synthetic data only.
 
-- `SUFLER_LIVE_TEST=1` enables subscription checks.
+- `SUFLER_LIVE_TEST=1` enables subscription checks. `SUFLER_LIVE_SWITCH=1 swift test --filter ProviderLiveTests.testSwitchBackToSubscription` requests one answer after switching back to ChatGPT.
 - `SUFLER_LIVE_FOLLOWUP=1 swift test --filter FollowUpTests.testLiveFollowUp` checks two follow-ups, a neutral statement, and a topic change in up to four requests. Set `SUFLER_TEST_MODEL` to choose a model.
 - `SUFLER_LIVE_STREAM=1` enables live slide answers. Combine it with `SUFLER_STREAM_TEST=1` for the stream tests. Provide `SUFLER_SPEECH_FIXTURE` to include a recorded synthetic question.
 - `SUFLER_LIVE_CHART=1` checks a chart and `SUFLER_LIVE_CUES=1` checks reading, rewind, and topic changes. Combine the latter with `SUFLER_TRIGGER_DIR` to check a real answer after a custom voice trigger.

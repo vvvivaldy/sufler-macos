@@ -44,7 +44,7 @@ struct PermissionsView: View {
                 Divider()
                 row("folder", "Материалы и история", storage)
                 Divider()
-                row("bubble.left", "ChatGPT", connection)
+                row("bubble.left", store.prefs.providerName, connection)
             }.padding(16).background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
             Text("Для звонка достаточно локальных копий материалов. Доступ ко всему диску не нужен.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -131,11 +131,11 @@ struct PermissionsView: View {
         if !store.connected { await store.connect() }
         if store.connected {
             do {
-                try await store.client.preflight(model: store.prefs.model)
-                connection = .done("Подключение готово. Запрос модели не отправлялся.")
+                try await store.client.preflight(model: store.prefs.answerModel)
+                connection = .done("Настройки проверены. Запрос модели не отправлялся.")
             } catch { connection = .problem(error.localizedDescription) }
         } else {
-            connection = .problem("Проверьте вход в Codex в разделе «Подключение».")
+            connection = .problem("Выберите сервис в разделе «Подключение».")
         }
         finished = true
     }

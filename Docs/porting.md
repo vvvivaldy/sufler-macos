@@ -21,6 +21,7 @@ The current app runs on macOS. There is no Windows binary in this repository. A 
 | Audio | AudioInput, SpeechEngine, EchoCanceller | Capture playback and microphone separately, align timestamps, convert to 16 kHz mono, and cancel echo before TinyASR. |
 | Pause | PlaybackMemory, SpeechEngine | Stop both recognizers and reset decoder state. Keep at most 128,000 recent playback samples in RAM. Replay only on explicit request. |
 | Screen | ScreenInput, SlideReader | Let the user select one window. Crop before OCR or encoding. Queue only the latest frame. Disconnect when the window disappears. |
+| Model APIs | AnswerClient, ProviderHTTP, ProviderKeys | Keep conversation, screen and wiki traffic on the selected service. Use Windows Credential Manager for keys scoped to the provider and base URL. Cancel streams on pause. |
 | Account | CodexClient | Launch the local Codex app-server over stdio. Check sign-in type, isolate the working folder, and restrict child process access. Replace macOS-specific sandbox-exec with platform protections. |
 | Panels | Overlay | Keep two independently positioned, scrollable panels with separate pacing, shared pause, and mouse or voice navigation. Avoid taking focus from the call. |
 

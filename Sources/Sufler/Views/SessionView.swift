@@ -3,6 +3,7 @@ import SwiftUI
 struct SessionView: View {
     @ObservedObject var store: SessionStore
     @State private var testSheet = false
+    @State private var submittedQuestion: String?
     @State private var editingPhrases = false
     @State private var question = ""
     var body: some View {
@@ -12,25 +13,13 @@ struct SessionView: View {
             }.page()
         }.sheet(isPresented: $editingPhrases) {
             ReadingCueEditor(phrases: $store.prefs.triggers)
-        }.sheet(isPresented: $testSheet) {
-            VStack(alignment: .leading, spacing: 17) {
-                Text("Проверить ответ").font(.title2.bold())
-                Text(
-                    "Отправьте пробный вопрос в ChatGPT с текущим сценарием и материалами. Микрофон не включится, в истории ничего не появится."
-                )
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                TextField("Ваш вопрос", text: $question, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(
-                    2...5)
-                HStack {
-                    Spacer()
-                    Button("Отмена", role: .cancel) { testSheet = false }.keyboardShortcut(.cancelAction)
-                    Button("Получить подсказку") {
-                        testSheet = false
-                        store.rehearse(question)
-                    }
-                    .keyboardShortcut(.defaultAction).disabled(question.clean.isEmpty)
-                }
-            }.padding(24).frame(width: 460)
+        }.sheet(isPresented: $testSheet, onDismiss: {
+            // Complete the sheet transition before changing focus and showing the overlay.
+            guard let submittedQuestion else { return }
+            self.submittedQuestion = nil
+            store.rehearse(submittedQuestion)
+        }) {
+            RehearsalSheet(provider: store.prefs.providerName, question: $question) { submittedQuestion = $0 }
         }
     }
 
@@ -121,9 +110,11 @@ struct SessionView: View {
                         if AccessSetup.needsMicrophoneRequest(enabled) { store.checkPermissions() }
                     }
                 Spacer()
-                Toggle(isOn: $store.prefs.fast) { Label("Fast", systemImage: "bolt.fill") }
-                    .disabled(store.selectedModel?.fastTier == nil)
-                    .help("Ускоренная генерация может расходовать больше квоты ChatGPT.")
+                if store.prefs.external == nil {
+                    Toggle(isOn: $store.prefs.fast) { Label("Fast", systemImage: "bolt.fill") }
+                        .disabled(store.selectedModel?.fastTier == nil)
+                        .help("Ускоренная генерация может расходовать больше квоты ChatGPT.")
+                }
             }.toggleStyle(.switch).controlSize(.small)
         }.disabled(store.rehearsing || store.importing || store.preparingIndex || store.showingPermissions)
         HStack(spacing: 10) {
@@ -150,10 +141,40 @@ struct SessionView: View {
             }
         }
         Note(
-            text: store.prefs.fast
+            text: store.prefs.useFast
                 ? "Fast может быстрее расходовать квоту. Текст и фрагменты материалов передаются в ChatGPT. Предупредите участников о расшифровке."
-                : "Речь распознаётся на Mac. Текст и фрагменты материалов передаются в ChatGPT. Предупредите участников о расшифровке.",
+                : "Речь распознаётся на Mac. Текст и фрагменты материалов передаются в \(store.prefs.providerName). Предупредите участников о расшифровке.",
             icon: "lock")
+    }
+}
+
+/// Read the binding in the sheet itself so the button validates the same
+/// initial value as the field, even when both are set in one UI update.
+private struct RehearsalSheet: View {
+    let provider: String
+    @Binding var question: String
+    let submit: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 17) {
+            Text("Проверить ответ").font(.title2.bold())
+            Text(
+                "Отправьте пробный вопрос в \(provider) с текущим сценарием и материалами. Микрофон не включится, в истории ничего не появится."
+            )
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            TextField("Ваш вопрос", text: $question, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(
+                2...5)
+            HStack {
+                Spacer()
+                Button("Отмена", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Получить подсказку") {
+                    submit(question)
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction).disabled(question.clean.isEmpty)
+            }
+        }.padding(24).frame(width: 460)
     }
 }
 
@@ -167,7 +188,7 @@ private struct LiveView: View {
         } else {
             Heading(
                 checking ? "Проверка звука" : store.paused ? "На паузе" : "Сеанс идёт",
-                checking ? "Без отправки в ChatGPT и сохранения истории" : store.prefs.scenario.title
+                checking ? "Без запросов к ИИ и сохранения истории" : store.prefs.scenario.title
             ) {
                 if let time = store.meeting?.started {
                     Text(time, style: .timer).font(.title3.monospacedDigit()).frame(width: 80)

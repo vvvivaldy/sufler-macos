@@ -21,7 +21,7 @@ struct ContentView: View {
         .tint(Color.pine)
         .frame(minWidth: 875, minHeight: 605)
         .ignoresSafeArea(.container, edges: .top)
-        .modifier(ScreenSheet(display: store.display))
+        .modifier(ScreenSheet(display: store.display, sendImages: store.prefs.sendImages))
         .sheet(isPresented: $store.showingPermissions) {
             PermissionsView(store: store).interactiveDismissDisabled()
         }
@@ -82,9 +82,9 @@ private struct Sidebar: View {
                 HStack(spacing: 7) {
                     StatusDot(color: store.connected ? .green : .orange)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(store.busyConnecting ? "Подключение…" : (store.connected ? "ChatGPT" : "Нет подключения"))
+                        Text(store.busyConnecting ? "Подключение…" : (store.connected ? store.prefs.providerName : "Нет подключения")).lineLimit(1)
                             .font(.system(size: 13, weight: .semibold))
-                        Text(store.selectedModel?.name ?? "Проверить Codex").font(.system(size: 11)).foregroundStyle(
+                        Text(store.selectedModel?.name ?? "Выбрать сервис").font(.system(size: 11)).foregroundStyle(
                             .secondary
                         ).lineLimit(1)
                     }

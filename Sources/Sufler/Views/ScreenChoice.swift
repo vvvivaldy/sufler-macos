@@ -39,9 +39,11 @@ struct ScreenChoice: View {
 
 struct ScreenEditor: View {
     @ObservedObject var display: ScreenInput
+    let sendImages: Bool
     @State private var area: CGRect
     @State private var draft: CGRect?
-    init(display: ScreenInput) {
+    init(display: ScreenInput, sendImages: Bool = true) {
+        self.sendImages = sendImages
         self.display = display
         _area = State(initialValue: display.area)
     }
@@ -87,7 +89,9 @@ struct ScreenEditor: View {
                 } else { ProgressView("Получаю изображение…").colorScheme(.dark) }
             }
             .frame(width: 640, height: 330).clipShape(RoundedRectangle(cornerRadius: 12))
-            Note(text: "В ChatGPT передаётся текст выделения. Для мелких слов возможна отправка увеличенного фрагмента, для схем и формул — всей выбранной области. Видео не сохраняется.", icon: "lock")
+            Note(text: sendImages
+                ? "Сервис получит текст и при необходимости изображение выделенной области. Видео не сохраняется."
+                : "Сервис получит только распознанный текст выделения. Изображения не передаются. Видео не сохраняется.", icon: "lock")
             HStack {
                 Spacer()
                 Button("Отмена") {
@@ -106,9 +110,10 @@ struct ScreenEditor: View {
 /// must not leave the picker attached with its preview invisible.
 struct ScreenSheet: ViewModifier {
     @ObservedObject var display: ScreenInput
+    var sendImages: Bool = true
     func body(content: Content) -> some View {
         content.sheet(isPresented: Binding(get: { display.editing }, set: { _ in })) {
-            ScreenEditor(display: display).interactiveDismissDisabled()
+            ScreenEditor(display: display, sendImages: sendImages).interactiveDismissDisabled()
         }
     }
 }

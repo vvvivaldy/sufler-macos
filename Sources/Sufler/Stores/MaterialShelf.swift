@@ -95,11 +95,11 @@ final class MaterialShelf: ObservableObject {
         return snapshot?.index ?? MaterialIndex()
     }
 
-    func build(model: String, using testCompiler: WikiCompiler? = nil) {
+    func build(model: String, destination: AnswerDestination = .subscription, using testCompiler: WikiCompiler? = nil) {
         guard !compiling, let box, let snapshot, snapshot.error == nil,
             !snapshot.ready, !snapshot.library.parts.isEmpty
         else { return }
-        let compiler = testCompiler ?? WikiCompiler(model: model)
+        let compiler = testCompiler ?? WikiCompiler(model: model, destination: destination)
         self.compiler = compiler
         let token = UUID()
         runID = token

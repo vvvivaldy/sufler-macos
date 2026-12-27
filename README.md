@@ -2,7 +2,7 @@
 
 **English** · [Русский](README.ru.md) · [Website and demo](https://sufler-mac.vercel.app/)
 
-[Download v2.2.0 for Apple Silicon](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.2.0/Sufler-2.2.0.dmg) · [Release notes](https://github.com/vvvivaldy/sufler-macos/releases/tag/v2.2.0) · [Install](#install) · [Materials and LLM Wiki](#materials-and-llm-wiki) · [Build from source](#build-from-source)
+[Download v2.3.0 for Apple Silicon](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.3.0/Sufler-2.3.0.dmg) · [Release notes](https://github.com/vvvivaldy/sufler-macos/releases/tag/v2.3.0) · [Install](#install) · [Choose a model service](#choose-a-model-service) · [Materials and LLM Wiki](#materials-and-llm-wiki) · [Build from source](#build-from-source)
 
 Sufler (Суфлёр) is a live AI teleprompter for Russian-language calls. It listens to system audio, follows questions in a window you select, and streams suggested answers into two floating panels. It runs on your Mac without joining the meeting as a participant.
 
@@ -10,25 +10,47 @@ Sufler (Суфлёр) is a live AI teleprompter for Russian-language calls. It l
 
 ![Screen panel with the first of three questions selected, a pause button, and answers about revenue and profit](Docs/screen-answers.png)
 
-Speech recognition, OCR, and document search run on your Mac. Sufler uses [Codex App Server](https://learn.chatgpt.com/docs/app-server) with your ChatGPT account to generate answers. Before a call, get the participants’ consent and check [what Sufler sends and stores](#privacy-and-storage). Share a single application window if you present. Sharing your whole display can reveal the panels.
+Speech recognition, OCR, and document search run on your Mac. Use your ChatGPT subscription through [Codex App Server](https://learn.chatgpt.com/docs/app-server), connect a separate model API, or run a local model. Before a call, get the participants’ consent and check [what Sufler sends and stores](#privacy-and-storage). Share a single application window if you present. Sharing your whole display can reveal the panels.
 
 ## Install
 
-You need a Mac with Apple Silicon, macOS 14.4 or later, internet access for answers, and a ChatGPT account with Codex access. The speech model ships with the app.
+You need a Mac with Apple Silicon and macOS 14.4 or later. The speech model ships with Sufler. Choose one service for generating answers. For offline use, install and start a local model separately.
 
-1. Download the [disk image](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.2.0/Sufler-2.2.0.dmg) and its [SHA-256 checksum](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.2.0/Sufler-2.2.0.dmg.sha256). To verify the download, run `shasum -a 256 -c Sufler-2.2.0.dmg.sha256` in the folder containing both files.
+1. Download the [disk image](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.3.0/Sufler-2.3.0.dmg) and its [SHA-256 checksum](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.3.0/Sufler-2.3.0.dmg.sha256). To verify the download, run `shasum -a 256 -c Sufler-2.3.0.dmg.sha256` in the folder containing both files.
 2. Quit the old version, open the DMG, and drag **Sufler.app** to **Applications**. Launch the copy in Applications, then eject the disk image. Replacing the app preserves collections, settings, and history.
-3. Install the [Codex CLI](https://developers.openai.com/codex/cli/) if needed. Run `codex login` and choose ChatGPT sign-in. Check with `codex login status`. Sufler uses your subscription quota and does not require an API key.
-4. In **Разрешения Суфлёра** (Permissions), allow system audio and the microphone if enabled. Sufler checks local storage and the Codex connection without generating an answer. Click **Готово** (Done). Look for a green ChatGPT indicator. If it stays gray, open **Подключение** (Connection) and click **Обновить** (Refresh).
+3. In **Разрешения Суфлёра** (Permissions), allow system audio and the microphone if enabled. Wait for the checks, then click **Готово** (Done). This step generates no answers. You can finish setup without Codex.
+4. Open **Подключение** (Connection) and [choose a model service](#choose-a-model-service). An existing ChatGPT setup stays selected after the upgrade.
 
 > The distributed app is ad hoc signed and has no Apple notarization. If macOS blocks it, [build from source](#build-from-source) on your Mac. Leave Gatekeeper enabled.
 
 The permission check runs once per build. Repeat it under **Подключение → Разрешения**. If audio is unavailable, check **System Settings → Privacy & Security → Microphone** and **Screen & System Audio Recording**. Restart the app if macOS asks. Full Disk Access is unnecessary. Imported text is stored locally, so you can revoke access to removable volumes in [Files & Folders](https://support.apple.com/guide/mac-help/control-access-to-files-and-folders-on-mac-mchld5a35146/mac).
 
+## Choose a model service
+
+Open **Подключение → Сменить сервис** before the call. One selection handles conversation, screen questions, rehearsal, and optional wiki compilation. Finish any active session or wiki job before switching.
+
+| Option | How to connect | Usage |
+| --- | --- | --- |
+| ChatGPT · подписка (default) | Install the [Codex CLI](https://developers.openai.com/codex/cli/) if needed. Run `codex login`, choose ChatGPT sign-in, and click **Обновить**. Check with `codex login status`. | Uses your ChatGPT/Codex quota. No API key required. |
+| [DeepSeek](https://api-docs.deepseek.com/), [Google Gemini](https://ai.google.dev/gemini-api/docs/openai), [Claude](https://platform.claude.com/docs/en/api/overview), [OpenRouter](https://openrouter.ai/docs/quickstart), [OpenAI API](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/) | Enter that service’s API key. Pick a chat model from **Список моделей** or type its exact ID. | Each provider has its own billing and rate limits. [OpenAI API usage is separate from ChatGPT](https://help.openai.com/en/articles/9039756-billing-settings-in-chatgpt-vs-platform). |
+| [Ollama](https://docs.ollama.com/api/openai-compatibility) or [LM Studio](https://lmstudio.ai/docs/developer/openai-compat) | Start the local server with a downloaded chat model. Choose its name from the list. Sufler uses ports 11434 and 1234 respectively on this Mac. | Fully local inference uses no cloud quota. Avoid cloud-backed model IDs when working offline. |
+| Другой · OpenAI-совместимый | Enter a trusted base URL such as `http://127.0.0.1:8080/v1`, model ID, and optional key. Servers must support Chat Completions. | Use HTTPS except on loopback. Redirects are blocked. The server operator controls costs and data handling. |
+
+**When does a call use quota?** Speech recognition, OCR, document search, and the sound check run locally. Rehearsal, answers, and wiki compilation use the selected model. In the default conversation mode, the model also evaluates whether a response is needed. A request can count even when the model chooses to stay silent.
+
+**Try a local model without a subscription.** Install and open [Ollama for Mac](https://ollama.com/download/mac). In Terminal, run `ollama pull qwen3:4b-instruct` to download [Qwen3 4B Instruct (about 2.5 GB)](https://ollama.com/library/qwen3:4b-instruct). Select **Ollama → Список моделей → qwen3:4b-instruct → Проверить и подключить**. Keep Ollama running during the call. Try your own questions before relying on a small model.
+
+![Ollama model selection and optional image sharing](Docs/providers.png)
+
+- **Проверить и подключить** sends a short arithmetic question to the selected API. It contains no call data, images, or materials. Sufler saves the new profile only after getting text back. A failed test leaves the previous selection active. Listing models uses a catalog request. You can browse OpenRouter’s catalog before entering a key. Opening the app does not generate a test answer.
+- **Передавать изображения выбранной области** is off by default for new API connections. OCR still supplies text from slides. Enable it only for a model that accepts images. A text probe cannot verify image support. Small models can miss source tags or struggle with complex slides and wiki output.
+- API keys are stored in macOS Keychain per service and address. Use **Удалить ключ** to remove a saved key. Other settings, including the server address, are saved in preferences. Never paste secrets into the URL or model name. If an active service fails, Sufler does not automatically forward the request to another service.
+- To return to your subscription, choose **ChatGPT · подписка → Выбрать ChatGPT**. Your previous Codex model and Fast setting are retained when supported.
+
 ## Your first call
 
 1. Open **Сеанс** (Session). Choose a scenario and, optionally, a collection. Add your role, goals, names, and terminology. Check these settings when switching topics because they persist.
-2. Try **Проверить звук** (Test audio). Then use **Проверить ответ** (Test answer) to try a real question. Only the latter uses model quota. Neither test creates a history entry.
+2. Try **Проверить звук** (Test audio). Then use **Проверить ответ** (Test answer) to try a real question. The answer test sends a real request to the selected service. Neither test creates a history entry.
 3. Open **Суфлёр** (Teleprompter) and use **Показать на экране** (Preview) to position the two panels. The preview uses examples and works offline.
 4. For slides, click **Выбрать окно** (Select window), choose the meeting window, drag around the presentation, and click **Подключить область** (Use region). Skip this step for audio only.
 5. Click **Начать сеанс** (Start session). You can minimize the main window. The green panel follows speech and the blue panel follows slides. They can answer at the same time.
@@ -106,7 +128,7 @@ Hidden files, symlinks, and app bundles are skipped. Entries with the same name 
 ### Build and use a wiki
 
 1. **Import.** Sufler prepares a local search index immediately. Import alone makes no model requests.
-2. **Build.** Review the collection, then click **Собрать вики** (Build wiki). This sends **file names and the full extracted text of new or changed documents** to ChatGPT through Codex in batches. The interface shows the number of reading batches. Cross-document summaries and retries for omitted pages can use additional requests. Preparation uses subscription quota with Fast off.
+2. **Build.** Review the collection, then click **Собрать вики** (Build wiki). This sends **file names and the full extracted text of new or changed documents** to the selected model service in batches. The interface shows the number of reading batches. Cross-document summaries and retries for omitted pages can use additional requests. Preparation uses the selected service with Fast off.
 3. **Resume.** Stopping, starting a call, or switching collections interrupts preparation. Completed pages remain available alongside the original texts. Use **Дополнить** (Continue) to process missing or changed content. Unchanged completed pages are reused.
 4. **Inspect.** Click **Открыть** (Open), select a topic, and expand a source name to read the original excerpt. **Файлы Markdown** (Markdown files) reveals the index in Finder. Edit source texts in Sufler. The app regenerates exported pages and does not import external edits.
 5. **Use.** Select the collection in **Сеанс**. Speech, follow-ups, test questions, and slide questions all use the same prepared collection.
@@ -127,13 +149,13 @@ Under **Подключение → Когда подсказывать** (Connec
 - **Только явные вопросы** (Explicit questions only) relies on question marks and can miss requests.
 - **Также возражения** (Include objections) also covers indirect objections.
 
-The default mode asks the model to decide whether to reply and to generate the answer in one request. A decision to skip a reply still uses quota. Local filters discard empty utterances, common sound checks, brief acknowledgments, and rapid recognition duplicates. Your microphone normally provides context. Use the reading cue to request an answer yourself.
+The default mode asks the model to decide whether to reply and to generate the answer in one request. A decision to skip a reply still counts as a model request. Local filters discard empty utterances, common sound checks, brief acknowledgments, and rapid recognition duplicates. Your microphone normally provides context. Use the reading cue to request an answer yourself.
 
 Sufler checks some Russian word endings locally using context, interim transcripts, and localized country names. Hover over the correction icon to see the original. Exports and prompt context use the corrected text. This leaves older transcripts unchanged.
 
 ### Model and response speed
 
-**Подключение** lets you select a model. New installations prefer GPT-6.1 Terra with low reasoning effort when available. For formulas, drawings, or comparisons, Sufler may use GPT-6.3 Astra if your account offers it. [Fast mode](https://learn.chatgpt.com/docs/agent-configuration/speed) can speed up generation and consume more quota. Time to the first word still varies. Check your account limits and credit settings. Sufler does not switch to API billing.
+With **ChatGPT · подписка**, new installations prefer GPT-6.1 Terra with low reasoning effort when available. For formulas, drawings, or comparisons, Sufler may use GPT-6.3 Astra if your account offers it. [Fast mode](https://learn.chatgpt.com/docs/agent-configuration/speed) can speed up generation and consume more quota. Time to the first word still varies. Check your account limits and credit settings. API and local profiles use their own selected model and do not use Codex Fast.
 
 ### Arrange and read the panels
 
@@ -153,16 +175,16 @@ Under **Суфлёр**, select **Разговор** (Conversation) or **С эк�
 
 | Data | Handling |
 | --- | --- |
-| Audio | Speech recognition runs on the Mac. Sufler saves no audio files and sends no raw audio to ChatGPT. See [pause behavior](#pause-and-catch-up). |
-| Screen | The macOS picker grants one window at a time. Apple Vision reads the selected region locally through [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-in-macos). ChatGPT can receive recognized text, a magnified crop for uncertain words, or the selected area for visual tasks. Selecting the entire window can send the entire window. For comparisons, the previous distinct view can be kept in memory for up to 25 seconds and sent as well. Sufler saves no video and does not upload the video stream. |
-| Speech prompts | Codex can receive the current utterance, scenario, brief, up to 14 recent turns totaling 3,000 characters, and up to four named source excerpts. A previous suggestion can add up to 650 characters, plus the preceding and original questions at up to 450 characters each. Small collections may fit in full. |
+| Audio | Speech recognition runs on the Mac. Sufler saves no audio files and sends no raw audio to the model service. See [pause behavior](#pause-and-catch-up). |
+| Screen | The macOS picker grants one window at a time. Apple Vision reads the selected region locally through [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-in-macos). The selected service can receive recognized text. ChatGPT and API profiles with image sharing enabled may receive a magnified crop for uncertain words or the selected area for visual tasks. Selecting the entire window can send the entire window. For comparisons, the previous distinct view can be kept in memory for up to 25 seconds and sent as well. Sufler saves no video and does not upload the video stream. |
+| Speech prompts | The selected service can receive the current utterance, scenario, brief, up to 14 recent turns totaling 3,000 characters, and up to four named source excerpts. A previous suggestion can add up to 650 characters, plus the preceding and original questions at up to 450 characters each. Small collections may fit in full. |
 | Screen prompts | Each group can use six recent turns and up to 16 short excerpts totaling 5,400 characters. Sufler searches each question separately. |
 | Wiki preparation | Explicitly building a wiki sends document names and full extracted text in batches. See [Build and use a wiki](#build-and-use-a-wiki). |
 | Local files | Settings, copied documents, transcripts, and suggestions persist as JSON under `~/Library/Application Support/Sufler/` without separate app-level encryption. `Wiki/<UUID>/` contains state, a log, Markdown pages, and excerpts. Deleting a collection removes its generated files. Manage exports and backups separately. |
 
-Sufler launches the installed Codex CLI over stdio in temporary threads. It checks ChatGPT sign-in, disables shell, search, apps, and plugins in its subprocess, requests read-only access, and declines interactive actions. Provider-side handling depends on your account and settings.
+For ChatGPT subscriptions, Sufler launches the installed Codex CLI over stdio in temporary threads. It checks ChatGPT sign-in, disables shell, search, apps, and plugins in its subprocess, requests read-only access, and declines interactive actions. Provider-side handling depends on your account and settings.
 
-The client uses `/usr/bin/sandbox-exec` to block subprocess access to `/Volumes`, Documents, Downloads, and Desktop. Keep the CLI and its working data outside those locations. The connection fails closed if the utility is missing.
+The Codex client uses `/usr/bin/sandbox-exec` to block subprocess access to `/Volumes`, Documents, Downloads, and Desktop. Keep the CLI and its working data outside those locations. The connection fails closed if the utility is missing.
 
 ## Build from source
 
@@ -208,4 +230,4 @@ Preparing 48 pages with GPT-6.1 Terra took about 2 minutes 15 seconds and six re
 
 ## License
 
-Sufler is available under [GPL-3.0-or-later](LICENSE). [TinyASR](https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b), its C header, and the en-ru-uk model use GPL-3.0-or-later. [Silero VAD](https://github.com/snakers4/silero-vad) uses the [MIT license](Licenses/Silero.txt). [WebRTC AEC3](https://github.com/Enaium/webrtc-aec3/tree/4252234fc2101396d30820ada8c9fc28050cc697) uses [BSD 3-Clause](Licenses/WebRTC.txt) and includes [Ooura FFT](Licenses/Ooura.txt). Install Codex CLI separately. Sufler is an independent project with no affiliation to Telegram or OpenAI.
+Sufler is available under [GPL-3.0-or-later](LICENSE). [TinyASR](https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b), its C header, and the en-ru-uk model use GPL-3.0-or-later. [Silero VAD](https://github.com/snakers4/silero-vad) uses the [MIT license](Licenses/Silero.txt). [WebRTC AEC3](https://github.com/Enaium/webrtc-aec3/tree/4252234fc2101396d30820ada8c9fc28050cc697) uses [BSD 3-Clause](Licenses/WebRTC.txt) and includes [Ooura FFT](Licenses/Ooura.txt). Install Codex CLI separately for the subscription option. Sufler is an independent project with no affiliation to Telegram or OpenAI.

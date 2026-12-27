@@ -70,14 +70,16 @@ final class SessionStore: ObservableObject {
     @Published private(set) var awaitingQuestion = false
     @Published var choosingScreen = false
     let display = ScreenInput()
-    let screen = ScreenAnswers()
+    let screen: ScreenAnswers
+    private let screenClient = AnswerClient(instructions: ScreenBatch.instructions, maxTokens: 2048)
     private var slides = ScreenMemory()
     private var cue = ReadingCue()
     private var cueTimeout: Task<Void, Never>?
     private var screenExpiry: Task<Void, Never>?
     let vault: Vault
     private var canSavePrefs = true
-    let client = CodexClient()
+    let client = AnswerClient()
+    let keys: ProviderKeys
     private var capture: AudioInput?
     private var synthesizer: AVSpeechSynthesizer?
     private var sequence = UUID()
@@ -92,7 +94,9 @@ final class SessionStore: ObservableObject {
     private let screenPanel: OverlayController?
     var onFinish: (() -> Void)?
 
-    init(vault: Vault = Vault(), present: Bool = true) {
+    init(vault: Vault = Vault(), present: Bool = true, keys: ProviderKeys = ProviderKeys()) {
+        self.keys = keys
+        self.screen = ScreenAnswers(client: screenClient)
         self.vault = vault
         self.shelf = MaterialShelf(vault: vault)
         self.overlay = present ? OverlayController() : nil
@@ -136,14 +140,14 @@ final class SessionStore: ObservableObject {
         screen.failed = { [weak self] tasks in self?.slides.allowSpokenRetry(tasks) }
         display.onLive = { [weak self] in
             guard let self, self.phase == .listening, !self.paused else { return }
-            self.screen.prepare(model: self.prefs.model)
+            self.screen.prepare(model: self.prefs.answerModel)
             self.refreshScreen()
         }
         display.onPage = { [weak self] in self?.receivePage($0) }
         display.onSelecting = { [weak self] choosing in
             guard let self else { return }
             self.choosingScreen = choosing
-            if choosing && self.connected { self.screen.prepare(model: self.prefs.model) }
+            if choosing && self.connected { self.screen.prepare(model: self.prefs.answerModel) }
         }
         display.onClear = { [weak self] in self?.clearDisplay() }
         display.onIssue = { [weak self] text in
@@ -171,6 +175,9 @@ final class SessionStore: ObservableObject {
             canSavePrefs = false
             notice = "Не удалось прочитать настройки. Исходный файл сохранён. Изменения действуют до выхода."
         }
+        if prefs.external != nil || !canSavePrefs {
+            route(.unavailable(Issue("Проверьте сервис в разделе «Подключение».")))
+        }
         // Freeze both initial positions before either panel is dragged.
         let initialScreen = prefs.screenOverlay
         prefs.screenOverlay = initialScreen
@@ -185,7 +192,7 @@ final class SessionStore: ObservableObject {
     }
 
     var selected: CollectionBox? { boxes.first { $0.id == prefs.setID } }
-    var selectedModel: ModelChoice? { models.first { $0.id == prefs.model } }
+    var selectedModel: ModelChoice? { models.first { $0.id == prefs.answerModel } }
     var active: Bool { phase != .idle }
     var locked: Bool { active || rehearsing || importing || preparingIndex || showingPermissions || choosingScreen }
     var connected: Bool { selectedModel != nil && connectionError == nil }
@@ -198,7 +205,7 @@ final class SessionStore: ObservableObject {
             showingPermissions = true
         } else {
             await connect()
-            if connected { client.prepareTurn(model: prefs.model) }
+            if connected { client.prepareTurn(model: prefs.answerModel) }
         }
     }
 
@@ -208,19 +215,59 @@ final class SessionStore: ObservableObject {
         showingPermissions = true
     }
 
-    func connect(force: Bool = false) async {
+    private func route(_ destination: AnswerDestination) {
+        screen.close()
+        screenClient.use(destination)
+        client.use(destination)
+        models = []
+    }
+
+    var canChangeProvider: Bool { !locked && !busyConnecting && !shelf.compiling }
+
+    func selectProvider(_ access: ProviderAccess?) async {
+        guard canChangeProvider else { return }
+        var updated = prefs
+        updated.external = access?.profile
+        if let profile = access?.profile {
+            let previous = (prefs.savedProfiles ?? []).filter { $0.provider != profile.provider || $0.address != profile.address }
+            updated.savedProfiles = previous + [profile]
+        }
+        prefs = updated
+        await connect(force: true, checked: access)
+    }
+
+    func forgetKey(for profile: ProviderProfile) async throws {
+        guard canChangeProvider else { throw Issue("Завершите текущую операцию.") }
+        busyConnecting = true
+        defer { busyConnecting = false }
+        let account = try profile.keyAccount()
+        try await keys.remove(profile)
+        prefs.savedProfiles?.removeAll { (try? $0.keyAccount()) == account }
+        if let active = prefs.external, (try? active.keyAccount()) == account {
+            let issue = Issue("Ключ удалён. Введите новый ключ или выберите другой сервис.")
+            route(.unavailable(issue))
+            connectionError = issue.message
+        }
+    }
+
+    func connect(force: Bool = false, checked: ProviderAccess? = nil) async {
         guard !busyConnecting else { return }
         busyConnecting = true
         connectionError = nil
         defer { busyConnecting = false }
-        if force {
-            screen.close()
-            client.close()
-            models = []
-        }
         do {
+            if let profile = prefs.external {
+                route(.unavailable(Issue("Настройте подключение к выбранному сервису.")))
+                let resolved: ProviderAccess
+                if let checked, checked.profile == profile { resolved = checked }
+                else { resolved = try await keys.resolve(profile) }
+                route(.provider(resolved))
+            } else if force {
+                route(.subscription)
+            }
             let list = try await client.connect()
             models = list
+            guard prefs.external == nil else { return }
             if selectedModel == nil {
                 let fallbacks = ["gpt-6.1-terra", "gpt-6-luna", "gpt-6.2-sol", "gpt-5.6-luna", "gpt-5.4-mini"]
                 prefs.model = fallbacks.first(where: { key in list.contains { $0.id == key } }) ?? list[0].id
@@ -417,7 +464,7 @@ final class SessionStore: ObservableObject {
         meeting = Meeting(scenario: prefs.scenario, materials: selected?.title)
         phase = .listening
         display.listen()
-        client.prepareTurn(model: prefs.model)
+        client.prepareTurn(model: prefs.answerModel)
         refreshPanel()
     }
 
@@ -451,7 +498,7 @@ final class SessionStore: ObservableObject {
         } else {
             capture?.resume(rewind: rewind, emit: audioSink())
             display.listen()
-            client.prepareTurn(model: prefs.model)
+            client.prepareTurn(model: prefs.answerModel)
         }
         refreshPanel()
     }
@@ -553,6 +600,7 @@ final class SessionStore: ObservableObject {
     func finishQuit() {
         display.close()
         cancelAnswer()
+        screen.close()
         client.close()
         shelf.close()
         vault.drain()
@@ -583,7 +631,7 @@ final class SessionStore: ObservableObject {
                 }
             } else {
                 if remotePartial.isEmpty && !text.isEmpty && phase == .listening && !generating {
-                    client.prepareTurn(model: prefs.model)
+                    client.prepareTurn(model: prefs.answerModel)
                 }
                 remotePartial = text
             }
@@ -691,7 +739,7 @@ final class SessionStore: ObservableObject {
                                   screenFocus: screen.selection.focus, refersToScreen: input.screen?.isReferenced == true)
         let passages = memory.passages(for: input.searchText, in: search)
         let prompt = Prompt(question: line.text, context: memory.dialogue, passages: passages, prefs: prefs,
-                            memory: memory, origin: input.origin, screen: input.screen)
+                            memory: memory, origin: input.origin, screen: input.screen, rehearsal: rehearsing)
         let explicit = rehearsing || input.explicit
         var hint = Hint(question: input.screen?.selection ?? line.text, origin: input.origin)
         if explicit, memory.previous == nil, let excerpt = passages.first?.excerpt(for: input.searchText) {
@@ -706,8 +754,8 @@ final class SessionStore: ObservableObject {
         generating = true
         progressID = hint.id
         refreshPanel()
-        let model = input.model(preferred: prefs.model, choices: models)
-        let fast = prefs.fast && models.first(where: { $0.id == model })?.fastTier != nil
+        let model = input.model(preferred: prefs.answerModel, choices: models)
+        let fast = prefs.useFast && models.first(where: { $0.id == model })?.fastTier != nil
         let started = Date()
         responding = Task {
             var skip = false
@@ -751,7 +799,7 @@ final class SessionStore: ObservableObject {
             if !queue.isEmpty {
                 next()
             } else if phase == .listening {
-                if current?.problem == nil { client.prepareTurn(model: prefs.model) }
+                if current?.problem == nil { client.prepareTurn(model: prefs.answerModel) }
             }
         }
     }

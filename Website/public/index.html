@@ -56,11 +56,11 @@
     <h1 id="headline">ИИ-суфлёр<br>для <span>звонков<svg aria-hidden="true" viewBox="0 0 380 48" fill="none"><path pathLength="1" d="M8 26C92 4 263 1 364 18M73 40C159 19 248 21 312 26"/></svg></span></h1>
     <p>Слышит вопросы собеседника, читает слайды и подсказывает ответ поверх окна звонка.</p>
     <div class="actions">
-      <a class="cta" data-download href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.2.0/Sufler-2.2.0.dmg"><svg aria-hidden="true"><use href="#apple"/></svg>Скачать для Mac</a>
+      <a class="cta" data-download href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.3.0/Sufler-2.3.0.dmg"><svg aria-hidden="true"><use href="#apple"/></svg>Скачать для Mac</a>
       <a class="watch" href="/demo.mp4" data-video><span><svg aria-hidden="true"><use href="#play"/></svg></span>Смотреть демо</a>
     </div>
-    <div class="spec"><a href="#updates" data-version>v2.2.0</a><i></i>macOS 14.4+<i></i>Apple Silicon</div>
-    <a class="requirement" href="#connect">Для ответов нужен доступ к Codex через ChatGPT</a>
+    <div class="spec"><a href="#updates" data-version>v2.3.0</a><i></i>macOS 14.4+<i></i>Apple Silicon</div>
+    <a class="requirement" href="#connect">ChatGPT, другие API или локальная модель</a>
   </div>
   <div class="visual" role="group" aria-label="Пример подсказки поверх видеозвонка">
     <div class="track" aria-hidden="true"></div>
@@ -165,7 +165,7 @@
     <article id="install" class="step">
       <div class="installer">
         <div class="lights"><i></i><i></i><i></i></div>
-        <strong>Суфлёр <span data-release>2.2.0</span></strong>
+        <strong>Суфлёр <span data-release>2.3.0</span></strong>
         <div>
           <figure><img alt="" width="256" height="256" loading="lazy" src="/img/app.png">Sufler.app</figure>
           <svg aria-hidden="true"><use href="#right"/></svg>
@@ -175,9 +175,9 @@
       <div class="instructions">
         <h3>Установка</h3>
         <p>Нужен Mac с чипом Apple Silicon (M1 или новее) и macOS 14.4+. Проверьте модель в меню Apple → «Об этом Mac».</p>
-        <p><a data-download href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.2.0/Sufler-2.2.0.dmg">Скачайте DMG</a>, откройте его и перетащите <b>Sufler.app</b> в «Программы». Извлеките диск. Запустите Суфлёр из «Программ».</p>
+        <p><a data-download href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.3.0/Sufler-2.3.0.dmg">Скачайте DMG</a>, откройте его и перетащите <b>Sufler.app</b> в «Программы». Извлеките диск. Запустите Суфлёр из «Программ».</p>
         <details><summary>Если macOS блокирует запуск</summary>
-          <p>Сборка подписана локально и не прошла нотарификацию Apple. Проверьте <a data-checksum href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.2.0/Sufler-2.2.0.dmg.sha256">контрольную сумму</a> и источник. Если вы доверяете приложению, следуйте <a href="https://support.apple.com/ru-ru/102445" target="_blank" rel="noopener">инструкции Apple</a> либо <a href="https://github.com/vvvivaldy/sufler-macos/blob/main/README.ru.md#сборка-из-кода" target="_blank" rel="noopener">соберите из кода</a>. Не отключайте Gatekeeper.</p>
+          <p>Сборка подписана локально и не прошла нотарификацию Apple. Проверьте <a data-checksum href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.3.0/Sufler-2.3.0.dmg.sha256">контрольную сумму</a> и источник. Если вы доверяете приложению, следуйте <a href="https://support.apple.com/ru-ru/102445" target="_blank" rel="noopener">инструкции Apple</a> либо <a href="https://github.com/vvvivaldy/sufler-macos/blob/main/README.ru.md#сборка-из-кода" target="_blank" rel="noopener">соберите из кода</a>. Не отключайте Gatekeeper.</p>
         </details>
         <a class="next" href="#connect">Дальше <svg aria-hidden="true"><use href="#right"/></svg></a>
       </div>
@@ -192,9 +192,10 @@
       <div class="instructions">
         <h3>Подключение</h3>
         <p>Разрешите системное аудио и, если нужно, микрофон. Дождитесь окончания проверки и нажмите «Готово».</p>
-        <p>Для ответов нужен интернет и доступ к Codex через ChatGPT. Если индикатор ChatGPT уже зелёный, переходите к проверке.</p>
-        <p>Иначе <a href="https://developers.openai.com/codex/cli/#get-started-with-codex-cli" target="_blank" rel="noopener">установите Codex CLI</a> по инструкции OpenAI для macOS. Нажмите ⌘ + пробел, откройте «Терминал» и введите <code>codex login</code>, войдите через ChatGPT. В Суфлёре нажмите «Подключение → Обновить».</p>
-        <details><summary>Как расходуется квота?</summary><p>Ответы, оценка реплик и сборка вики используют квоту Codex. Ключ API не требуется. Fast может ускорить генерацию и увеличить расход. <a href="https://chatgpt.com/codex/settings/usage" target="_blank" rel="noopener">Проверить лимиты</a></p></details>
+        <p><b>Подписка ChatGPT.</b> Если индикатор ChatGPT уже зелёный, переходите к проверке.</p>
+        <p>Иначе <a href="https://developers.openai.com/codex/cli/#get-started-with-codex-cli" target="_blank" rel="noopener">установите Codex CLI</a>, введите <code>codex login</code> в Терминале и войдите через ChatGPT. Нажмите «Подключение → Обновить».</p>
+        <p><b>Другой сервис.</b> Откройте «Подключение → Сменить сервис». Можно выбрать DeepSeek, Gemini, Claude, OpenRouter, OpenAI API, Ollama, LM Studio или свой сервер.</p>
+        <details><summary>Как настроить модель и что расходуется?</summary><p>Для облачного API введите его ключ. Для Ollama или LM Studio запустите сервер с моделью на Mac. Нажмите «Список моделей», выберите модель и нажмите «Проверить и подключить». На проверку уйдёт один короткий запрос.</p><p>Ответы, оценка реплик и сборка вики через ChatGPT используют квоту Codex. У других API свои тарифы. Локальная генерация обходится без облачной квоты. <a href="https://github.com/vvvivaldy/sufler-macos/blob/main/README.ru.md#как-выбрать-сервис-ответов" target="_blank" rel="noopener">Инструкция для всех сервисов</a> · <a href="https://chatgpt.com/codex/settings/usage" target="_blank" rel="noopener">Проверить лимиты</a></p></details>
         <a class="next" href="#test">Дальше <svg aria-hidden="true"><use href="#right"/></svg></a>
       </div>
     </article>
@@ -203,7 +204,7 @@
       <div class="instructions">
         <h3>Проверка</h3>
         <p>В «Сеансе» включите «Учитывать мой микрофон». Нажмите «Проверить звук», затем «Произнести тестовую фразу» и помолчите. Текст должен появиться только в строке «Собеседник».</p>
-        <p>Скажите пару слов и проверьте строку «Микрофон». Завершите тест. Нажмите «Проверить ответ» и задайте вопрос. На пробный ответ расходуется квота.</p>
+        <p>Скажите пару слов и проверьте строку «Микрофон». Завершите тест. Нажмите «Проверить ответ» и задайте вопрос. Вопрос отправится в выбранный сервис.</p>
         <details><summary>Если нет звука</summary><p>Откройте «Подключение → Разрешения». В системных настройках macOS проверьте «Конфиденциальность и безопасность → Микрофон» и «Запись экрана и системного аудио». Перезапустите Суфлёр.</p></details>
         <a class="next" href="#meeting">Дальше <svg aria-hidden="true"><use href="#right"/></svg></a>
       </div>
@@ -219,12 +220,17 @@
         <a class="next" href="https://github.com/vvvivaldy/sufler-macos/blob/main/README.ru.md" target="_blank" rel="noopener">Полная инструкция <svg aria-hidden="true"><use href="#out"/></svg></a>
       </div>
     </article>
-    <div class="privacy"><details id="data"><summary>Какие данные обрабатывает Суфлёр?</summary><p>Речь и текст на экране распознаются на Mac. Для ответа в ChatGPT могут отправляться реплики, фрагменты материалов и изображение выбранной области. Сборка вики передаёт полные тексты документов. Суфлёр не сохраняет аудио и видео. Текстовая история хранится локально до удаления.</p><p>Микрофон приложения работает независимо от выключенного звука в звонке. Показывая весь экран, вы можете показать и подсказки. Выбирайте отдельное окно и проверяйте важные цифры в ответах. <a href="https://github.com/vvvivaldy/sufler-macos/blob/main/README.ru.md#данные" target="_blank" rel="noopener">Подробнее о данных</a></p></details></div>
+    <div class="privacy"><details id="data"><summary>Какие данные обрабатывает Суфлёр?</summary><p>Речь и текст на экране распознаются на Mac. Выбранный сервис получает реплики, текст слайдов и фрагменты материалов. Для подписки ChatGPT и моделей с включённой отправкой изображений в запрос может попасть выбранная область. Сборка вики передаёт полные тексты документов. Ключи API хранятся в Связке ключей macOS. Суфлёр не сохраняет аудио и видео. Текстовая история хранится локально до удаления.</p><p>Микрофон приложения работает независимо от выключенного звука в звонке. Показывая весь экран, вы можете показать и подсказки. Выбирайте отдельное окно и проверяйте важные цифры в ответах. <a href="https://github.com/vvvivaldy/sufler-macos/blob/main/README.ru.md#данные" target="_blank" rel="noopener">Подробнее о данных</a></p></details></div>
   </div>
 </section>
 <section class="wrap block" id="updates">
   <div class="section-title"><h2>Обновления</h2><a href="https://github.com/vvvivaldy/sufler-macos/releases" target="_blank" rel="noopener">Все релизы <svg aria-hidden="true"><use href="#out"/></svg></a></div>
   <div class="releases">
+    <article>
+      <div><a href="https://github.com/vvvivaldy/sufler-macos/releases/tag/v2.3.0">2.3.0</a><time datetime="2026-12-27">27 дек 2026</time></div>
+      <div><h3>Выбор модели для ответов</h3><p>Оставьте подписку ChatGPT, подключите другой API или запустите модель на Mac. Один сервис отвечает за разговор, задания с экрана и вики.</p></div>
+      <a aria-label="Скачать версию 2.3.0 для Mac" href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.3.0/Sufler-2.3.0.dmg"><svg aria-hidden="true"><use href="#download"/></svg></a>
+    </article>
     <article>
       <div><a href="https://github.com/vvvivaldy/sufler-macos/releases/tag/v2.2.0">2.2.0</a><time datetime="2026-12-27">27 дек 2026</time></div>
       <div><h3>Свои голосовые фразы</h3><p>Добавьте фразу и проверьте её до звонка. «Зачитываю наш вопрос» сработает, даже если вы сохранили «Зачитываю вопрос».</p></div>

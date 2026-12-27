@@ -3,60 +3,86 @@ import SwiftUI
 
 struct ConnectionView: View {
     @ObservedObject var store: SessionStore
+    @ObservedObject private var shelf: MaterialShelf
+    @State private var editing = false
+    @State private var verified: Double?
+
+    init(store: SessionStore) {
+        self.store = store
+        self.shelf = store.shelf
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Heading("Подключение", "Вход через локальный Codex CLI") {
+                Heading("Подключение", "Выберите, какая модель будет подсказывать") {
                     Button {
-                        Task { await store.connect(force: true) }
+                        editing = true
                     } label: {
-                        Label("Обновить", systemImage: "arrow.clockwise")
-                    }.buttonStyle(ActionStyle()).disabled(store.busyConnecting || store.locked)
+                        Label("Сменить сервис", systemImage: "arrow.triangle.2.circlepath")
+                    }.buttonStyle(ActionStyle(featured: true, dense: true)).disabled(!store.canChangeProvider)
                 }
                 Tile {
                     HStack {
                         StatusDot(color: store.connected ? .green : .orange)
-                        Text(
-                            store.busyConnecting
-                                ? "Проверяю вход…"
-                                : store.connected ? "Подписка ChatGPT подключена" : "Требуется подключение"
-                        ).font(.headline)
+                        Text(store.prefs.external?.provider.name ?? "ChatGPT · подписка").font(.headline)
                         Spacer()
-                        Link("Использование", destination: URL(string: "https://chatgpt.com/codex/settings/usage")!)
+                        if store.busyConnecting {
+                            ProgressView().controlSize(.small)
+                        } else if store.prefs.external != nil {
+                            Button("Настроить") { editing = true }.disabled(!store.canChangeProvider)
+                        } else {
+                            Link("Использование", destination: URL(string: "https://chatgpt.com/codex/settings/usage")!)
+                            Button("Обновить") { Task { await store.connect(force: true) } }
+                                .disabled(!store.canChangeProvider)
+                        }
                     }
                     if let message = store.connectionError {
                         Text(message).foregroundStyle(.orange).textSelection(.enabled)
-                        Text("Откройте Терминал, введите codex login, войдите через ChatGPT и нажмите «Обновить».")
+                        if store.prefs.external == nil {
+                            Text(
+                                "Для ChatGPT выполните codex login в Терминале и нажмите «Обновить». Другие сервисы можно подключить без Codex."
+                            )
                             .textSelection(.enabled)
-                        Link(
-                            "Как установить Codex CLI",
-                            destination: URL(string: "https://developers.openai.com/codex/cli/")!)
-                    }
-                    Divider()
-                    HStack {
-                        RowLabel("sparkles", "Модель", "Низкий уровень рассуждений")
-                        Spacer()
-                        if !store.models.isEmpty {
-                            Picker("Модель", selection: $store.prefs.model) {
-                                ForEach(store.models) { model in Text(model.name).tag(model.id) }
-                            }.labelsHidden().frame(width: 225)
-                                .onChange(of: store.prefs.model) { _, _ in
-                                    if store.selectedModel?.fastTier == nil { store.prefs.fast = false }
-                                }
-                        } else {
-                            Text("Недоступна").foregroundStyle(.secondary)
+                            Link(
+                                "Как установить Codex CLI",
+                                destination: URL(string: "https://developers.openai.com/codex/cli/")!)
                         }
                     }
-                    HStack {
-                        RowLabel("bolt", "Fast", "Может ускорить генерацию. Квота ChatGPT расходуется быстрее.")
-                        Spacer()
-                        Toggle("Fast", isOn: $store.prefs.fast).labelsHidden().toggleStyle(.switch).disabled(
-                            store.selectedModel?.fastTier == nil)
+                    if shelf.compiling {
+                        Text("Сервис можно сменить после остановки сборки вики.").foregroundStyle(.secondary)
+                    }
+                    Divider()
+                    if let profile = store.prefs.external {
+                        RowLabel(
+                            "sparkles", profile.model,
+                            profile.images
+                                ? "Текст и изображения выбранной области" : "Только текст, включая вопросы с экрана")
+                        if let url = try? profile.endpoint() {
+                            Text(verbatim: url.absoluteString).font(.caption).foregroundStyle(.secondary)
+                                .textSelection(.enabled).lineLimit(2)
+                        }
+                        if store.connected {
+                            if let verified {
+                                Label(
+                                    "Получен тестовый ответ за \(verified, specifier: "%.1f") с",
+                                    systemImage: "checkmark.circle.fill"
+                                )
+                                .foregroundStyle(Color.sea)
+                            } else {
+                                Text("Настройки загружены. Для проверки модели нажмите «Настроить».").foregroundStyle(
+                                    .secondary)
+                            }
+                        }
+                    } else {
+                        subscription
                     }
                     HStack {
-                        RowLabel("questionmark.bubble", "Когда подсказывать",
-                            store.prefs.sensitivity == .strict ? "Только реплики со знаком вопроса." :
-                                "ИИ оценивает реплики по смыслу. Даже пропуск расходует квоту.")
+                        RowLabel(
+                            "questionmark.bubble", "Когда подсказывать",
+                            store.prefs.sensitivity == .strict
+                                ? "Только реплики со знаком вопроса."
+                                : "ИИ оценивает реплики по смыслу. Каждая оценка — запрос к модели.")
                         Spacer()
                         Picker("Когда подсказывать", selection: $store.prefs.sensitivity) {
                             ForEach(Sensitivity.allCases) { mode in Text(mode.title).tag(mode) }
@@ -82,7 +108,7 @@ struct ConnectionView: View {
                 }
                 Note(
                     text:
-                        "ChatGPT получает вопрос, недавний диалог, прошлую подсказку, контекст и отрывки материалов. Если вы подключили окно, передаётся текст выбранной области, для мелкого текста и визуальных задач может передаваться изображение внутри выделения. На паузе в памяти остаются до 8 с звука приложений. История и материалы хранятся на Mac в JSON.",
+                        "\(store.prefs.providerName) получает вопрос, недавний диалог, прошлую подсказку, контекст и отрывки материалов. Для выбранного окна передаётся \(store.prefs.sendImages ? "текст и при необходимости изображение выделенной области" : "только распознанный текст"). На паузе в памяти остаётся до 8 с звука приложений. История и материалы хранятся на Mac.",
                     icon: "lock")
                 HStack {
                     Button("Открыть папку данных") { NSWorkspace.shared.open(store.vault.root) }.buttonStyle(.link)
@@ -90,6 +116,32 @@ struct ConnectionView: View {
                     Text("Суфлёр \(SuflerVersion.current)  ·  GPLv3+").foregroundStyle(.secondary)
                 }.font(.caption)
             }.page()
+        }
+        .sheet(isPresented: $editing) {
+            ProviderEditor(store: store) { verified = $0 }
+        }
+    }
+
+    @ViewBuilder private var subscription: some View {
+        HStack {
+            RowLabel("sparkles", "Модель", "Низкий уровень рассуждений")
+            Spacer()
+            if !store.models.isEmpty {
+                Picker("Модель", selection: $store.prefs.model) {
+                    ForEach(store.models) { model in Text(model.name).tag(model.id) }
+                }.labelsHidden().frame(width: 225)
+                    .onChange(of: store.prefs.model) { _, _ in
+                        if store.selectedModel?.fastTier == nil { store.prefs.fast = false }
+                    }
+            } else {
+                Text("Недоступна").foregroundStyle(.secondary)
+            }
+        }
+        HStack {
+            RowLabel("bolt", "Fast", "Может ускорить генерацию. Квота ChatGPT расходуется быстрее.")
+            Spacer()
+            Toggle("Fast", isOn: $store.prefs.fast).labelsHidden().toggleStyle(.switch).disabled(
+                store.selectedModel?.fastTier == nil)
         }
     }
 

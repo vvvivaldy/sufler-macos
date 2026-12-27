@@ -14,7 +14,7 @@
 
 После `./script/prepare.sh` выполните `swift test`. Для проверки команд и пауз используйте `swift test --filter 'ReadingCueTests|PauseTests|ScreenLogicTests'`. [Сравнение поиска по вики](README.ru.md#проверка-вики-и-сравнение-скорости) запускается отдельно. Первый шаг использует квоту, второй работает локально.
 
-Обычный набор тестов не отправляет запросов. Для проверки ограничений дочернего процесса на временных файлах задайте `SUFLER_SANDBOX_TEST=1`. Опциональные проверки с реальными моделями используют квоту ChatGPT. Для включения установите `SUFLER_LIVE_TEST=1`. Для теста двух каналов задайте `SUFLER_SAMPLE_DIR` с файлами user.aiff и sample.aiff. Для проверки эха и одновременной речи задайте `SUFLER_ECHO_DIR` с файлами remote.aiff и local.aiff. Следующие команды готовят записи для всех сценариев на macOS с русским голосом Milena. Запускайте команды из корня проекта после подготовки зависимостей.
+Обычный набор тестов не отправляет запросов. Для проверки ограничений дочернего процесса на временных файлах задайте `SUFLER_SANDBOX_TEST=1`. Проверки через Codex используют квоту ChatGPT. Для включения установите `SUFLER_LIVE_TEST=1`. Для теста двух каналов задайте `SUFLER_SAMPLE_DIR` с файлами user.aiff и sample.aiff. Для проверки эха и одновременной речи задайте `SUFLER_ECHO_DIR` с файлами remote.aiff и local.aiff. Следующие команды готовят записи для всех сценариев на macOS с русским голосом Milena. Запускайте команды из корня проекта после подготовки зависимостей.
 
 ```bash
 mkdir -p .build/voices
@@ -35,6 +35,22 @@ say -v Milena -o .build/voices/custom.aiff 'Ну, я читаю наше зад�
 say -v Milena -o .build/voices/negative.aiff 'Я не зачитываю вопрос, я только его обсуждаю.'
 SUFLER_TRIGGER_DIR="$PWD/.build/voices" SUFLER_SPEECH_FIXTURE="$PWD/.build/voices/ending.aiff" SUFLER_CUE_DIR="$PWD/.build/voices" SUFLER_SAMPLE_DIR="$PWD/.build/voices" SUFLER_ECHO_DIR="$PWD/.build/voices" SUFLER_FOLLOWUP_AUDIO="$PWD/.build/voices" swift test
 ```
+
+### Проверка сервисов ИИ
+
+`swift test --filter ProviderTests` проверяет форматы запросов и ответов без сети. Для настоящего ответа запустите на Mac модель с поддержкой русского языка и укажите её точное имя из списка сервера. Эти проверки принимают только адреса на 127.0.0.1 без ключа.
+
+```bash
+SUFLER_LOCAL_API=http://127.0.0.1:11434/v1 SUFLER_LOCAL_MODEL=qwen3:4b-instruct swift test --filter ProviderLiveTests.testLocal
+```
+
+С теми же двумя переменными добавьте `SUFLER_STREAM_TEST=1` и `SUFLER_SAMPLE_DIR="$PWD/.build/voices"` для проверки `swift test --filter 'SoundTests.testSimulatedCall|ScreenStreamTests.testNativeStream'` на записях выше. Флаг `SUFLER_LLAMA_FORMATS=1` включает проверку запросов Chat Completions и Messages с помощью llama.cpp. Запросы уходят только на локальный сервер. Для проверки создания, обновления и удаления временного тестового ключа выполните `SUFLER_KEYCHAIN_TEST=1 swift test --filter ProviderLiveTests.testKeychainLifecycle`.
+
+В `ProviderLiveTests` флаг `SUFLER_REDIRECT_TEST=1` проверяет блокировку перенаправлений на временном локальном сервере с вымышленным ключом. Флаг `SUFLER_CATALOG_TEST=1` загружает открытый каталог OpenRouter без ключа.
+
+### Проверка подписки
+
+`SUFLER_LIVE_SWITCH=1 swift test --filter ProviderLiveTests.testSwitchBackToSubscription` запрашивает один ответ после возврата к ChatGPT.
 
 Команда `SUFLER_LIVE_FOLLOWUP=1 swift test --filter FollowUpTests.testLiveFollowUp` запускает отдельную проверку с моделью на учебном диалоге. Она проверяет два уточнения, пропуск нейтрального сообщения и смену темы. Использует квоту подписки, до четырёх запросов. Модель можно выбрать через `SUFLER_TEST_MODEL`.
 

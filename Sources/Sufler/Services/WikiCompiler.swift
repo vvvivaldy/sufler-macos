@@ -1,7 +1,6 @@
 import Foundation
 
-/// One short-lived, tool-free Codex thread per batch, using the existing ChatGPT
-/// connection policy. No query-time inference is needed to search these pages.
+/// The selected service compiles the wiki on demand. Searching it is local.
 @MainActor
 final class WikiCompiler {
     typealias Generator = (Prompt) async throws -> String
@@ -23,14 +22,15 @@ final class WikiCompiler {
         Сделай связный вывод до 300 знаков из этих страниц вместе. В conflict укажи несовместимые утверждения с условиями, не выбирая победителя. Для разных продуктов, версий или при отсутствии расхождений оставь пустую строку. Не выдумывай факты.
         """
 
-    private let client: CodexClient?
+    private let client: AnswerClient?
     private let generate: Generator
     private(set) var requests = 0
 
-    init(model: String) {
-        let connection = CodexClient(
-            instructions: Self.instructions, timeoutSeconds: 100,
+    init(model: String, destination: AnswerDestination = .subscription) {
+        let connection = AnswerClient(
+            instructions: Self.instructions, timeoutSeconds: 100, maxTokens: 6144,
             resultFormat: "Верни только JSON со страницами вики.")
+        connection.use(destination)
         client = connection
         generate = { prompt in
             try await connection.respond(prompt, model: model, fast: false) { _ in }
@@ -45,7 +45,7 @@ final class WikiCompiler {
     func close() { client?.close() }
 
     private typealias Object = [String: Any]
-    private static let invalid = Issue("ChatGPT вернул неполные страницы. Готовые сохранены. Продолжите сборку.")
+    private static let invalid = Issue("Сервис вернул неполные страницы. Готовые сохранены. Продолжите сборку.")
 
     private func rows(_ body: Object, count: Int) async throws -> [Int: Object] {
         let request = try Prompt(wikiRequest: body)
@@ -53,9 +53,17 @@ final class WikiCompiler {
         requests += 1
         let text = try await generate(request)
         try Task.checkCancellation()
-        guard let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"), start < end,
-            let reply = try? JSONSerialization.jsonObject(with: Data(text[start...end].utf8)) as? Object,
-            let rows = reply["rows"] as? [Object]
+        // Some smaller models return a bare array or a single card. Accept
+        // either envelope, but still validate every ID, anchor and field.
+        guard let start = text.firstIndex(where: { $0 == "{" || $0 == "[" }),
+              let end = text.lastIndex(where: { $0 == "}" || $0 == "]" }), start < end,
+              let reply = try? JSONSerialization.jsonObject(with: Data(text[start...end].utf8)) else {
+            throw Self.invalid
+        }
+        let rows: [Object]
+        if let wrapped = (reply as? Object)?["rows"] as? [Object] { rows = wrapped }
+        else if let list = reply as? [Object] { rows = list }
+        else if count == 1, let row = reply as? Object, row["rows"] == nil, row["id"] != nil { rows = [row] }
         else { throw Self.invalid }
         var result: [Int: Object] = [:]
         var seen = Set<Int>()

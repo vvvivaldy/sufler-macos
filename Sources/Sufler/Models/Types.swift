@@ -1,7 +1,7 @@
 import Foundation
 
 enum SuflerVersion {
-    static let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.2.0"
+    static let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.3.0"
 }
 
 struct Issue: LocalizedError, Equatable {
@@ -73,6 +73,14 @@ struct Preferences: Codable, Equatable {
     var microphone = true
     var model = "gpt-6.1-terra"
     var fast = false
+    // Absent in older installations. Keep the subscription's model and Fast
+    // setting intact while another service is selected.
+    var external: ProviderProfile?
+    var savedProfiles: [ProviderProfile]?
+    var answerModel: String { external?.model ?? model }
+    var providerName: String { external?.name ?? "ChatGPT" }
+    var useFast: Bool { external == nil && fast }
+    var sendImages: Bool { external?.images ?? true }
     var sensitivity = Sensitivity.normal
     // Absent in older versions. An explicit empty list turns off reading cues.
     private var readingPhrases: [String]?

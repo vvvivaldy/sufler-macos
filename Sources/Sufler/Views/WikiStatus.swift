@@ -26,7 +26,7 @@ struct WikiStatus: View {
                     }
                     if !state.ready && state.error == nil {
                         Button(state.book.notes.isEmpty ? "Собрать вики" : "Дополнить") {
-                            shelf.build(model: store.prefs.model)
+                            shelf.build(model: store.prefs.answerModel, destination: store.client.destination)
                         }.buttonStyle(ActionStyle(featured: true, dense: true))
                             .disabled(!store.connected || store.busyConnecting)
                     }
@@ -63,15 +63,15 @@ struct WikiStatus: View {
         if shelf.compiling { return "Сеанс можно начать сейчас. Сборка остановится, готовые страницы сохранятся." }
         if let error = state.error { return error }
         if state.ready { return "Работает автоматически. В подсказках будут указаны исходные документы." }
-        if !store.connected { return "Поиск по тексту работает. Для сборки вики подключите ChatGPT." }
+        if !store.connected { return "Поиск по тексту работает. Для сборки вики выберите сервис." }
         let count = state.batches
         let unit =
             (11...14).contains(count % 100)
             ? "запросов" : (count % 10 == 1 ? "запрос" : ((2...4).contains(count % 10) ? "запроса" : "запросов"))
         let info =
             state.batches > 0
-            ? "ChatGPT получит полный текст новых и изменённых материалов. На чтение уйдёт \(count) \(unit) из квоты, на сводки — дополнительные."
-            : "ChatGPT сопоставит готовые страницы и проверит расхождения. Расходуется квота."
+            ? "\(store.prefs.providerName) получит полный текст новых и изменённых материалов. На чтение уйдёт \(count) \(unit), на сводки — дополнительные."
+            : "\(store.prefs.providerName) сопоставит готовые страницы и проверит расхождения."
         if let message = shelf.report { return message + " " + info }
         return info
     }

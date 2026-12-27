@@ -55,9 +55,9 @@ struct ScreenBatch {
         }
         let line = Utterance(speaker: .other, text: question)
         let input = CallInput(line: line, origin: .screen, screen: context)
-        let model = input.model(preferred: prefs.model, choices: models)
+        let model = input.model(preferred: prefs.answerModel, choices: models)
         self.model = model
-        fast = prefs.fast && models.first(where: { $0.id == model })?.fastTier != nil
+        fast = prefs.useFast && models.first(where: { $0.id == model })?.fastTier != nil
         prompt = Prompt(question: question, context: Array(dialogue.suffix(6)), passages: passages,
                         prefs: prefs, origin: .screen, screen: context)
     }
