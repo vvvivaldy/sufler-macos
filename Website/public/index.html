@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Суфлёр — ИИ-подсказки для звонков на Mac</title>
+  <meta name="description" content="Суфлёр слышит вопросы в звонке, читает слайды и подсказывает ответ по вашим материалам. Скачайте приложение для Mac и настройте его за четыре шага.">
+  <meta name="theme-color" content="#faf9f6">
+  <link rel="canonical" href="https://sufler-mac.vercel.app/">
+  <meta property="og:url" content="https://sufler-mac.vercel.app/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:site_name" content="Суфлёр">
+  <meta property="og:title" content="Суфлёр — ИИ-подсказки для звонков на Mac">
+  <meta property="og:description" content="Ответы на вопросы собеседника и со слайдов прямо во время встречи. Демо за 32 секунды, скачивание и инструкция.">
+  <meta property="og:image" content="https://sufler-mac.vercel.app/img/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Суфлёр для Mac. Пример ответа по документу поверх видеозвонка.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/img/app.png" type="image/png">
+  <link rel="apple-touch-icon" href="/img/app.png">
+  <link rel="preload" href="/fonts/onest-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/onest-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/site.js"></script>
+</head>
+<body id="top">
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .7a11.5 11.5 0 0 0-3.64 22.409c.576.1.786-.25.786-.556 0-.274-.01-1.189-.016-2.161-3.2.704-3.877-1.36-3.877-1.36-.52-1.33-1.278-1.685-1.278-1.685-1.045-.714.08-.7.08-.7 1.155.081 1.762 1.185 1.762 1.185 1.027 1.762 2.696 1.252 3.35.957.103-.744.401-1.253.73-1.54-2.55-.29-5.233-1.277-5.233-5.686 0-1.254.446-2.28 1.183-3.084-.119-.29-.513-1.459.112-3.04 0 0 .962-.31 3.163 1.177a11.05 11.05 0 0 1 5.761 0c2.196-1.49 3.156-1.177 3.156-1.177.628 1.58.232 2.75.114 3.04.737.804 1.183 1.83 1.183 3.084 0 4.42-2.689 5.393-5.248 5.678.412.356.778 1.057.778 2.13 0 1.54-.015 2.78-.015 3.161 0 .31.207.665.79.552A11.5 11.5 0 0 0 12 .7Z"/></symbol>
+  <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+  <symbol id="apple" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M17.1.3a5.3 5.3 0 0 1-1.2 3.9 4.6 4.6 0 0 1-3.7 1.7A4.9 4.9 0 0 1 13.5 2a5.65 5.65 0 0 1 3.6-1.7ZM21.6 8a5.3 5.3 0 0 0-2.7 4.5c0 3.7 3.3 4.9 3.3 4.9-.5 1.5-1.2 2.8-2.1 4.1-1 1.3-1.94 2.4-3.5 2.3-1.4 0-1.9-.9-3.8-.9s-2.5.9-3.94.96C7.33 23.9 6.23 22.6 5.3 21.3 3.4 18.6 1.9 13.8 3.1 10.1a6.1 6.1 0 0 1 5.4-4.17c1.58-.04 3.11 1.03 4.01 1.03.89 0 2.65-1.27 4.48-1.09A5.7 5.7 0 0 1 21.6 8Z"/></symbol>
+  <symbol id="wave" viewBox="0 0 24 24"><path stroke-width="2.6" d="M2 9v6m5-9v12m5-16v20m5-16v12m5-9v6"/></symbol>
+  <symbol id="mic" viewBox="0 0 24 24"><rect x="8.5" y="2" width="7" height="13" rx="3.5"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3"/></symbol>
+  <symbol id="display" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-4 0h8"/></symbol>
+  <symbol id="clip" viewBox="0 0 24 24"><path d="m20 11-8.6 8.6a5.6 5.6 0 0 1-8-8l9.1-9.1a4 4 0 0 1 5.7 5.7l-9.1 9.1a2.1 2.1 0 0 1-3-3l8.4-8.4"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="4.8" d="M7 5v14M17 5v14"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke-width="2.5" d="M6 4v16l13-8z"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 2v13m-5-5 5 5 5-5M3 16v5h18v-5"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></symbol>
+</svg>
+<header class="wrap bar">
+  <a class="brand" href="#top"><img alt="" src="/img/app.png" width="56" height="56">Суфлёр</a>
+  <nav aria-label="Основное меню" id="nav">
+    <a href="#features">Возможности</a>
+    <a href="#setup">Настройка</a>
+    <a href="#updates">Обновления</a>
+  </nav>
+  <a class="github" href="https://github.com/vvvivaldy/sufler-macos" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#github"/></svg>GitHub<svg class="out"><use href="#out"/></svg></a>
+  <button class="menu" aria-label="Меню" aria-expanded="false" aria-controls="nav"><svg viewBox="0 0 24 24"><path d="M2 7h20M2 17h20"/></svg></button>
+</header>
+<main>
+<section class="hero wrap" aria-labelledby="headline">
+  <div class="intro">
+    <h1 id="headline">ИИ-суфлёр<br>для <span>звонков<svg aria-hidden="true" viewBox="0 0 380 48" fill="none"><path pathLength="1" d="M8 26C92 4 263 1 364 18M73 40C159 19 248 21 312 26"/></svg></span></h1>
+    <p>Слышит вопросы собеседника, читает слайды и подсказывает ответ поверх окна звонка.</p>
+    <div class="actions">
+      <a class="cta" data-download href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.2.0/Sufler-2.2.0.dmg"><svg aria-hidden="true"><use href="#apple"/></svg>Скачать для Mac</a>
+      <a class="watch" href="/demo.mp4" data-video><span><svg aria-hidden="true"><use href="#play"/></svg></span>Смотреть демо</a>
+    </div>
+    <div class="spec"><a href="#updates" data-version>v2.2.0</a><i></i>macOS 14.4+<i></i>Apple Silicon</div>
+    <a class="requirement" href="#connect">Для ответов нужен доступ к Codex через ChatGPT</a>
+  </div>
+  <div class="visual" role="group" aria-label="Пример подсказки поверх видеозвонка">
+    <div class="track" aria-hidden="true"></div>
+    <div class="call" aria-hidden="true">
+      <img src="/img/call.webp" fetchpriority="high" width="1536" height="1024" alt="">
+      <div class="lights"><i></i><i></i><i></i></div>
+      <span class="speaker"><svg aria-hidden="true"><use href="#wave"/></svg>Алексей</span>
+      <div class="controls">
+        <b><svg aria-hidden="true"><use href="#mic"/></svg></b>
+        <b><svg viewBox="0 0 24 24"><rect x="1" y="5" width="14" height="14" rx="3"/><path d="M17 10 23 6v12l-6-4Z"/></svg></b>
+        <b><svg aria-hidden="true"><use href="#display"/></svg></b>
+        <b><svg viewBox="0 0 24 24"><path d="M2 11Q12 4 22 11Q24 13 22 17L17 16Q16 15 16 13Q12 11 8 13Q8 15 7 16L2 17Q0 14 2 11Z"/></svg></b>
+      </div>
+    </div>
+    <div class="hint">
+      <div class="hint-bar"><svg aria-hidden="true"><use href="#wave"/></svg><span>Подсказки</span>
+        <button aria-label="Поставить пример на паузу" aria-pressed="false" class="hold"><svg aria-hidden="true"><use href="#pause"/></svg></button>
+      </div>
+      <div class="exchange"><div>За сколько дней подключите команду?</div>
+      <strong>Базовая настройка займёт два рабочих дня.</strong></div>
+      <small><svg aria-hidden="true"><use href="#clip"/></svg>Внедрение.pdf</small>
+    </div>
+  </div>
+</section>
+<div class="compat wrap" aria-label="Сервисы для видеозвонков">
+  <span>Работает с</span>
+  <div><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="16"/><path fill="var(--paper)" d="M6 10h10q4 0 4 4v8H10q-4 0-4-4zm15 4 6-4v12l-6-4z"/></svg>Zoom</div>
+  <div><svg viewBox="0 0 36 30"><path d="M0 7 7 0H25V30H7Q0 30 0 24ZM7 7V23H18V7Z" fill-rule="evenodd"/><path d="m18 15 16-13q2-1 2 1v24q0 2-2 1z" opacity=".8"/></svg>Google Meet</div>
+  <div><svg viewBox="0 0 40 30" fill="none"><g fill="none" stroke="currentColor" stroke-width="4.5"><circle cx="14" cy="15" r="11.5"/><circle cx="26" cy="15" r="11.5"/></g></svg>Яндекс Телемост</div>
+  <div><svg viewBox="0 0 33 32"><path d="M0 0h8v17q0 7 7 7h17v8H14Q0 32 0 18ZM12 0h8v12h12v8H18q-6 0-6-6z"/></svg>МТС Линк</div>
+</div>
+<section class="wrap block" id="features">
+  <h2>Что умеет Суфлёр</h2>
+  <div class="features">
+    <article>
+      <h3><button aria-controls="conversation"><svg viewBox="0 0 24 24"><path d="M22 11.5A9.2 9.2 0 0 1 12.5 21a14 14 0 0 1-4.8-.9L2 22l1.9-5.3A10 10 0 1 1 22 11.5Z"/></svg>Подсказки в разговоре</button></h3>
+      <div id="conversation">
+        <p>Суфлёр учитывает предыдущие реплики. Даже на короткое «А если нас больше?» он ответит по теме. Сначала появится короткий ответ, затем детали.</p>
+        <div class="stage">
+          <div class="track" aria-hidden="true"></div>
+          <div class="thread">
+            <div class="thread-bar"><svg aria-hidden="true"><use href="#wave"/></svg>Подсказки<svg aria-hidden="true"><use href="#pause"/></svg></div>
+            <div class="reply">За сколько дней подключите команду?
+              <strong>Базовая настройка займёт два рабочих дня.</strong>
+              <ul><li>В первый день мы настроим доступы.</li><li>Во второй покажем, как всё работает.</li></ul>
+            </div>
+            <div class="reply">А если нас больше?
+              <strong>Подключим сотрудников по группам.</strong>
+              <ul><li>Уточним, сколько человек в каждом отделе.</li><li>Согласуем время для каждой группы.</li></ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </article>
+    <article>
+      <h3><button aria-controls="screen"><svg aria-hidden="true"><use href="#display"/></svg>Вопросы с экрана</button></h3>
+      <div id="screen">
+        <p>Нажмите «Выбрать окно» и обведите слайд. Ответы на задания появятся в отдельной голубой панели. Переключайтесь стрелками или скажите «Второй вопрос» с включённым микрофоном.</p>
+        <div class="stage blue"><div class="track" aria-hidden="true"></div>
+          <img loading="lazy" src="/img/screen-answers.png" width="1280" height="600" alt="Панель «С экрана» с ответами на два вопроса о выручке и прибыли">
+        </div>
+      </div>
+    </article>
+    <article>
+      <h3><button aria-controls="materials"><svg viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>Свои материалы</button></h3>
+      <div id="materials">
+        <p>В «Материалах» нажмите «Новая подборка». Добавьте папку, PDF с текстом, DOCX, PPTX или вставьте текст. Суфлёр сначала ищет ответ в ваших материалах и указывает источник. Если сведений нет, вы увидите пометку «Общие знания».</p>
+        <div class="stage"><div class="track" aria-hidden="true"></div>
+          <img loading="lazy" src="/img/wiki.png" width="875" height="605" alt="Подборка документов и кнопка «Собрать вики»">
+        </div>
+      </div>
+    </article>
+    <article>
+      <h3><button aria-controls="phrases"><svg aria-hidden="true"><use href="#mic"/></svg>Голосовые фразы</button></h3>
+      <div id="phrases">
+        <p>Включите «Учитывать мой микрофон», скажите «Зачитываю вопрос» и прочтите его вслух. Можно без демонстрации. Добавьте свои фразы в «Сеанс → Фразы». Вводные слова вроде «так, я» не помешают.</p>
+        <div class="stage"><div class="track" aria-hidden="true"></div>
+          <img loading="lazy" src="/img/triggers.png" width="520" height="478" alt="Редактор фраз с полем для локальной проверки реплики">
+        </div>
+      </div>
+    </article>
+    <article>
+      <h3><button aria-controls="rewind"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7m8-10v5l3 2"/></svg>Пауза и возврат</button></h3>
+      <div id="rewind">
+        <p>«Пауза» останавливает распознавание в обеих панелях и сохраняет контекст. Нажмите «Продолжить» или «↶ 8 с», если упустили вопрос. В буфере только звук приложений, без микрофона и видео.</p>
+        <div class="stage"><div class="track" aria-hidden="true"></div>
+          <img loading="lazy" class="rewind" src="/img/pause.png" width="366" height="44" alt="На паузе доступны возврат на восемь секунд и кнопка «Продолжить»">
+        </div>
+      </div>
+    </article>
+  </div>
+</section>
+<section class="guide block" id="setup">
+  <div class="wrap">
+    <h2>Первый запуск</h2>
+    <nav class="tabs" aria-label="Шаги настройки">
+      <a href="#install"><span>1</span>Установка</a>
+      <a href="#connect"><span>2</span>Подключение</a>
+      <a href="#test"><span>3</span>Проверка</a>
+      <a href="#meeting"><span>4</span>Сеанс</a>
+    </nav>
+    <article id="install" class="step">
+      <div class="installer">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <strong>Суфлёр <span data-release>2.2.0</span></strong>
+        <div>
+          <figure><img alt="" width="256" height="256" loading="lazy" src="/img/app.png">Sufler.app</figure>
+          <svg aria-hidden="true"><use href="#right"/></svg>
+          <figure><svg class="folder" viewBox="0 0 150 140"><path d="M4 33Q4 20 17 20H48Q55 20 61 28L66 32H134Q146 32 146 43V111H4Z" fill="#40a2d4"/><rect x="4" y="46" width="142" height="82" rx="12" fill="url(#folder)"/><defs><linearGradient id="folder" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#98e1ff"/><stop offset="1" stop-color="#62c2f6"/></linearGradient></defs><path d="m69 64 25 43M81 64l-25 43M51 96h48" fill="none" stroke="#2297d0" stroke-width="7" stroke-linecap="round"/></svg>Программы</figure>
+        </div>
+      </div>
+      <div class="instructions">
+        <h3>Установка</h3>
+        <p>Нужен Mac с чипом Apple Silicon (M1 или новее) и macOS 14.4+. Проверьте модель в меню Apple → «Об этом Mac».</p>
+        <p><a data-download href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.2.0/Sufler-2.2.0.dmg">Скачайте DMG</a>, откройте его и перетащите <b>Sufler.app</b> в «Программы». Извлеките диск. Запустите Суфлёр из «Программ».</p>
+        <details><summary>Если macOS блокирует запуск</summary>
+          <p>Сборка подписана локально и не прошла нотарификацию Apple. Проверьте <a data-checksum href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.2.0/Sufler-2.2.0.dmg.sha256">контрольную сумму</a> и источник. Если вы доверяете приложению, следуйте <a href="https://support.apple.com/ru-ru/102445" target="_blank" rel="noopener">инструкции Apple</a> либо <a href="https://github.com/vvvivaldy/sufler-macos/blob/main/README.ru.md#сборка-из-кода" target="_blank" rel="noopener">соберите из кода</a>. Не отключайте Gatekeeper.</p>
+        </details>
+        <a class="next" href="#connect">Дальше <svg aria-hidden="true"><use href="#right"/></svg></a>
+      </div>
+    </article>
+    <article id="connect" class="step">
+      <div class="terminal">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <strong>Терминал</strong>
+        <div><code>codex login</code><button class="copy" aria-label="Скопировать codex login">Копировать</button></div>
+        <div class="connected">Подписка ChatGPT подключена</div>
+      </div>
+      <div class="instructions">
+        <h3>Подключение</h3>
+        <p>Разрешите системное аудио и, если нужно, микрофон. Дождитесь окончания проверки и нажмите «Готово».</p>
+        <p>Для ответов нужен интернет и доступ к Codex через ChatGPT. Если индикатор ChatGPT уже зелёный, переходите к проверке.</p>
+        <p>Иначе <a href="https://developers.openai.com/codex/cli/#get-started-with-codex-cli" target="_blank" rel="noopener">установите Codex CLI</a> по инструкции OpenAI для macOS. Нажмите ⌘ + пробел, откройте «Терминал» и введите <code>codex login</code>, войдите через ChatGPT. В Суфлёре нажмите «Подключение → Обновить».</p>
+        <details><summary>Как расходуется квота?</summary><p>Ответы, оценка реплик и сборка вики используют квоту Codex. Ключ API не требуется. Fast может ускорить генерацию и увеличить расход. <a href="https://chatgpt.com/codex/settings/usage" target="_blank" rel="noopener">Проверить лимиты</a></p></details>
+        <a class="next" href="#test">Дальше <svg aria-hidden="true"><use href="#right"/></svg></a>
+      </div>
+    </article>
+    <article id="test" class="step">
+      <img src="/img/sound.png" width="1000" height="696" loading="lazy" alt="Проверка звука. Тестовая фраза отображается только в строке «Собеседник»">
+      <div class="instructions">
+        <h3>Проверка</h3>
+        <p>В «Сеансе» включите «Учитывать мой микрофон». Нажмите «Проверить звук», затем «Произнести тестовую фразу» и помолчите. Текст должен появиться только в строке «Собеседник».</p>
+        <p>Скажите пару слов и проверьте строку «Микрофон». Завершите тест. Нажмите «Проверить ответ» и задайте вопрос. На пробный ответ расходуется квота.</p>
+        <details><summary>Если нет звука</summary><p>Откройте «Подключение → Разрешения». В системных настройках macOS проверьте «Конфиденциальность и безопасность → Микрофон» и «Запись экрана и системного аудио». Перезапустите Суфлёр.</p></details>
+        <a class="next" href="#meeting">Дальше <svg aria-hidden="true"><use href="#right"/></svg></a>
+      </div>
+    </article>
+    <article id="meeting" class="step">
+      <img src="/img/session.png" width="1000" height="696" loading="lazy" alt="Окно нового сеанса с выбором сценария, подборки и кнопкой запуска">
+      <div class="instructions">
+        <h3>Сеанс</h3>
+        <p>В «Сеансе» выберите сценарий и подборку из «Материалов», если она нужна. Для слайдов нажмите «Выбрать окно», выделите область с заданием и нажмите «Подключить область».</p>
+        <p>Предупредите участников об обработке разговора с ИИ и получите согласие. Нажмите <b>«Начать сеанс»</b> и вернитесь к звонку. Суфлёр не входит в него участником.</p>
+        <p>После звонка нажмите <b>«Завершить»</b>. Закрытие окна не останавливает захват. Расшифровка и ответы останутся в «Истории» на Mac.</p>
+        <details><summary>Как настроить окна и скорость?</summary><p>В разделе «Суфлёр» настройте положение, шрифт и скорость для каждой панели. Нажмите «Показать на экране». Окна можно двигать за верхнюю полосу и прокручивать.</p><img src="/img/layout.png" width="1000" height="696" loading="lazy" alt="Предпросмотр положения двух панелей"></details>
+        <a class="next" href="https://github.com/vvvivaldy/sufler-macos/blob/main/README.ru.md" target="_blank" rel="noopener">Полная инструкция <svg aria-hidden="true"><use href="#out"/></svg></a>
+      </div>
+    </article>
+    <div class="privacy"><details id="data"><summary>Какие данные обрабатывает Суфлёр?</summary><p>Речь и текст на экране распознаются на Mac. Для ответа в ChatGPT могут отправляться реплики, фрагменты материалов и изображение выбранной области. Сборка вики передаёт полные тексты документов. Суфлёр не сохраняет аудио и видео. Текстовая история хранится локально до удаления.</p><p>Микрофон приложения работает независимо от выключенного звука в звонке. Показывая весь экран, вы можете показать и подсказки. Выбирайте отдельное окно и проверяйте важные цифры в ответах. <a href="https://github.com/vvvivaldy/sufler-macos/blob/main/README.ru.md#данные" target="_blank" rel="noopener">Подробнее о данных</a></p></details></div>
+  </div>
+</section>
+<section class="wrap block" id="updates">
+  <div class="section-title"><h2>Обновления</h2><a href="https://github.com/vvvivaldy/sufler-macos/releases" target="_blank" rel="noopener">Все релизы <svg aria-hidden="true"><use href="#out"/></svg></a></div>
+  <div class="releases">
+    <article>
+      <div><a href="https://github.com/vvvivaldy/sufler-macos/releases/tag/v2.2.0">2.2.0</a><time datetime="2026-12-27">27 дек 2026</time></div>
+      <div><h3>Свои голосовые фразы</h3><p>Добавьте фразу и проверьте её до звонка. «Зачитываю наш вопрос» сработает, даже если вы сохранили «Зачитываю вопрос».</p></div>
+      <a aria-label="Скачать версию 2.2.0 для Mac" href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.2.0/Sufler-2.2.0.dmg"><svg aria-hidden="true"><use href="#download"/></svg></a>
+    </article>
+    <article>
+      <div><a href="https://github.com/vvvivaldy/sufler-macos/releases/tag/v2.1.0">2.1.0</a><time datetime="2026-12-27">27 дек 2026</time></div>
+      <div><h3>Два окна и поиск по материалам</h3><p>Разговор и вопросы со слайдов получили отдельные панели. Можно загрузить целую папку и собрать вики для поиска по смыслу.</p></div>
+      <a aria-label="Скачать версию 2.1.0 для Mac" href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.1.0/Sufler-2.1.0.dmg"><svg aria-hidden="true"><use href="#download"/></svg></a>
+    </article>
+    <article>
+      <div><a href="https://github.com/vvvivaldy/sufler-macos/releases/tag/v2.0.1">2.0.1</a><time datetime="2026-12-27">27 дек 2026</time></div>
+      <div><h3>Быстрее появляются первые слова</h3><p>Суфлёр раньше начинает читать слайд и точнее отличает новый вопрос после паузы от уточнения по прежней теме.</p></div>
+      <a aria-label="Скачать версию 2.0.1 для Mac" href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.0.1/Sufler-2.0.1.dmg"><svg aria-hidden="true"><use href="#download"/></svg></a>
+    </article>
+  </div>
+</section>
+</main>
+<footer class="wrap bar">
+  <a class="brand" href="#top"><img src="/img/app.png" width="56" height="56" alt="">Суфлёр</a>
+  <a class="github" href="https://github.com/vvvivaldy/sufler-macos" rel="noopener" target="_blank"><svg aria-hidden="true"><use href="#github"/></svg>GitHub</a>
+  <a class="up" href="#top">Наверх <svg aria-hidden="true"><use href="#right"/></svg></a>
+</footer>
+<dialog id="movie" aria-label="Демонстрация Суфлёра">
+  <div><span>Суфлёр в действии · 0:32</span><button aria-label="Закрыть видео" autofocus><svg aria-hidden="true"><use href="#close"/></svg></button></div>
+  <video controls playsinline preload="none" width="1920" height="1080" aria-label="Демонстрация на примере звонка. Музыка без речи, все пояснения на экране." aria-describedby="movie-description"></video>
+  <span id="movie-description" hidden>Клиент спрашивает, за сколько дней подключат команду. Суфлёр показывает ответ из Внедрение.pdf поверх звонка. В материалы можно загрузить несколько документов. Ответы со слайда появляются в голубой панели. Вопрос можно прочесть вслух после настраиваемой фразы. Если пропустили вопрос на паузе, верните до восьми секунд звука собеседника.</span>
+  <p hidden>Не удалось воспроизвести ролик. <a href="/demo.mp4" download>Скачать видео</a></p>
+</dialog>
+</body></html>
