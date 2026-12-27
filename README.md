@@ -1,150 +1,172 @@
-# Суфлёр 2.1.0 для macOS
+# Sufler for macOS
 
-Суфлёр показывает ответы на реплики собеседника и на вопросы из демонстрации в двух независимых окнах. Подсказки появляются поверх видеозвонка. Не подключается к встрече отдельным участником. Системный звук и микрофон распознаются локально через [Telegram TinyASR](https://huggingface.co/TelegramMessenger/TinyASR). Подсказки приходят потоком через [Codex App Server](https://learn.chatgpt.com/docs/app-server) с входом в ChatGPT.
+**English** · [Русский](README.ru.md)
 
-![Экран нового сеанса](Docs/session.png)
+[Download v2.2.0 for Apple Silicon](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.2.0/Sufler-2.2.0.dmg) · [Release notes](https://github.com/vvvivaldy/sufler-macos/releases/tag/v2.2.0) · [Install](#install) · [Materials and LLM Wiki](#materials-and-llm-wiki) · [Build from source](#build-from-source)
 
-## Установка на Mac
+Sufler (Суфлёр) is a live AI teleprompter for Russian-language calls. It listens to system audio, follows questions in a window you select, and streams suggested answers into two floating panels. It runs on your Mac without joining the meeting as a participant.
 
-Требуются Mac с Apple Silicon, macOS 14.4 или новее и доступ к Codex через ChatGPT. Сборка проверялась на M1 с macOS 26.6.2. Для ответа модели нужен интернет.
+**The app interface, voice commands, and answers are in Russian.** This guide keeps the Russian button labels so you can find them on screen.
 
-1. Скачайте [Sufler-2.1.0.dmg](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.1.0/Sufler-2.1.0.dmg). Закройте предыдущую версию, откройте диск и перетащите **Sufler.app** в **Applications** («Программы»). Запустите из «Программ» и извлеките установочный диск. Модель речи уже внутри. История и материалы хранятся отдельно и сохраняются при замене приложения. Доступна [сборка из кода](#сборка-из-кода).
-2. При первом запуске откроется окно **Разрешения Суфлёра**. Подтвердите запросы macOS на микрофон (если включён) и системный звук. Суфлёр проверит запись и чтение в своей папке, а также подключение к Codex без генерации ответа. Дождитесь завершения и нажмите **Готово**. Проверку можно повторить через **Подключение → Разрешения**.
-3. Дождитесь зелёного индикатора **ChatGPT** слева внизу. Если его нет, откройте **Подключение**. Установите [Codex CLI](https://developers.openai.com/codex/cli/) при необходимости. В Терминале выполните `codex login`, выберите вход через ChatGPT, затем нажмите **Обновить**. Для проверки входа есть `codex login status`. Ключ OpenAI API сюда вводить не нужно.
-4. Нажмите **Проверить звук**. При отказе откройте «Системные настройки» → «Конфиденциальность и безопасность» → «Микрофон» и «Запись экрана и системного аудио». Названия зависят от версии macOS. Для звука достаточно разрешения на системное аудио. Перезапустите Суфлёр после изменения прав, если этого требует система.
-5. Оставьте включённым **Учитывать мой микрофон**. В режиме проверки дождитесь надписи **Эхоподавление включено**, нажмите **Произнести тестовую фразу** и помолчите. Вопрос должен появиться только в строке «Собеседник». Затем повторите тест и скажите что-нибудь одновременно с тестовым голосом. В строке «Микрофон» должна появиться ваша реплика. Завершите проверку. В этом режиме нет генерации и сохранения истории.
-6. Нажмите **Проверить ответ**, отправьте пробный вопрос. Появится настоящее окно подсказки. Проверка расходует квоту Codex, не попадает в историю приложения. Закройте её крестиком или кнопкой «Завершить».
+![Screen panel with the first of three questions selected, a pause button, and answers about revenue and profit](Docs/screen-answers.png)
 
-Проверка разрешений повторяется при первом запуске новой сборки. macOS может повторно спросить разрешение после обновлений или изменения настроек. При импорте укажите нужные документы в «Материалах» до звонка. Суфлёр сохранит извлечённый текст локально. Полный доступ к диску и доступ к съёмным томам для ответов не требуются. Если раньше вы дали доступ к съёмным томам, его можно отозвать в [настройках «Файлы и папки»](https://support.apple.com/guide/mac-help/control-access-to-files-and-folders-on-mac-mchld5a35146/mac).
+Speech recognition, OCR, and document search run on your Mac. Sufler uses [Codex App Server](https://learn.chatgpt.com/docs/app-server) with your ChatGPT account to generate answers. Before a call, get the participants’ consent and check [what Sufler sends and stores](#privacy-and-storage). Share a single application window if you present. Sharing your whole display can reveal the panels.
 
-Локальная сборка имеет подпись ad hoc без нотарификации Apple. При переносе загрузки с другого компьютера macOS может заблокировать открытие. В таком случае используйте сборку из проверенного исходного кода на своём Mac. Не отключайте Gatekeeper.
+## Install
 
-## Три действия во время звонка
+You need a Mac with Apple Silicon, macOS 14.4 or later, internet access for answers, and a ChatGPT account with Codex access. The speech model ships with the app.
 
-| Ситуация | Что делать |
-|---|---|
-| Показывают слайд | В «Сеанс» нажмите **Выбрать окно**, укажите окно звонка и обведите мышью область с заданием. Нажмите **Подключить область**. Если нужна вся картинка, нажмите **Подключить окно** без выделения. |
-| Вы сами читаете вопрос | С включённым микрофоном произнесите **«Так, вопрос»** и прочтите его. Можно сделать паузу до 10 секунд перед началом чтения. Экран подключать не обязательно. |
-| Разговор ушёл в сторону | Нажмите **Пауза** в заголовке подсказок. Когда вернётесь к теме, нажмите **Продолжить**. Если вопрос уже начался или прозвучал, вместо этого нажмите **↶ 8 с**. Оба действия возобновляют сеанс. |
+1. Download the [disk image](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.2.0/Sufler-2.2.0.dmg) and its [SHA-256 checksum](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.2.0/Sufler-2.2.0.dmg.sha256). To verify the download, run `shasum -a 256 -c Sufler-2.2.0.dmg.sha256` in the folder containing both files.
+2. Quit the old version, open the DMG, and drag **Sufler.app** to **Applications**. Launch the copy in Applications, then eject the disk image. Replacing the app preserves collections, settings, and history.
+3. Install the [Codex CLI](https://developers.openai.com/codex/cli/) if needed. Run `codex login` and choose ChatGPT sign-in. Check with `codex login status`. Sufler uses your subscription quota and does not require an API key.
+4. In **Разрешения Суфлёра** (Permissions), allow system audio and the microphone if enabled. Sufler checks local storage and the Codex connection without generating an answer. Click **Готово** (Done). Look for a green ChatGPT indicator. If it stays gray, open **Подключение** (Connection) and click **Обновить** (Refresh).
 
-![Панель Суфлёра на паузе](Docs/pause.png)
+> The distributed app is ad hoc signed and has no Apple notarization. If macOS blocks it, [build from source](#build-from-source) on your Mac. Leave Gatekeeper enabled.
 
-### Вопросы с экрана
+The permission check runs once per build. Repeat it under **Подключение → Разрешения**. If audio is unavailable, check **System Settings → Privacy & Security → Microphone** and **Screen & System Audio Recording**. Restart the app if macOS asks. Full Disk Access is unnecessary. Imported text is stored locally, so you can revoke access to removable volumes in [Files & Folders](https://support.apple.com/guide/mac-help/control-access-to-files-and-folders-on-mac-mchld5a35146/mac).
 
-Выбрать окно можно перед звонком или во время сеанса. Для работы без изображения пропустите этот шаг. macOS показывает системный выбор окна при каждом новом подключении. Если в звонке есть чат или видеоплитки, обведите только презентацию. После смены раскладки нажмите **Область** и проверьте границы. Крестик рядом с «Область» отключает окно. Если демонстрация открылась в отдельном окне, выберите его заново.
+## Your first call
 
-- Когда в окне появится вопрос или список заданий, ответы начнут появляться автоматически в голубой панели **С экрана**. Необязательно ждать показа слайда перед началом сеанса. Для ввода с клавиатуры Суфлёр ждёт короткой паузы. Условие с вариантами ответа считается одним заданием.
-- Вопросы в списке обрабатываются группами до пяти. Сначала виден первый ответ. Если переключиться на другой пункт, следующие ответы не сдвинут выбранную строку. Нажмите стрелку рядом с номером или скажите **«Второй вопрос»**, **«Следующий»**. Для голосовых команд с вашей стороны включите микрофон. Готовый ответ открывается сразу. Для простого перечня тем без вопросов по-прежнему можно назвать номер.
-- При изменении отдельных пунктов Суфлёр старается ответить только на изменившиеся. Если убрать слайд и вскоре вернуть его, программа может повторно показать уже готовый текст. При исправлении общего условия могут обновиться все ответы. Для нового выбора окна повторите подключение.
-- Зелёная панель разговора работает параллельно. Например, пока Суфлёр готовит три ответа по слайду, собеседник может задать отдельный вопрос. Для паузы в обоих каналах достаточно нажать **Пауза** в любом окне.
-- Для мелкого шрифта обведите лист или сам блок вопросов. Оставьте в рамке исходные данные и варианты ответа. По возможности исключите панель редактора, чат и видеоплитки. Если плохо видно термины или цифры, увеличьте документ либо скажите **«Так, вопрос»** и прочтите задание.
+1. Open **Сеанс** (Session). Choose a scenario and, optionally, a collection. Add your role, goals, names, and terminology. Check these settings when switching topics because they persist.
+2. Try **Проверить звук** (Test audio). Then use **Проверить ответ** (Test answer) to try a real question. Only the latter uses model quota. Neither test creates a history entry.
+3. Open **Суфлёр** (Teleprompter) and use **Показать на экране** (Preview) to position the two panels. The preview uses examples and works offline.
+4. For slides, click **Выбрать окно** (Select window), choose the meeting window, drag around the presentation, and click **Подключить область** (Use region). Skip this step for audio only.
+5. Click **Начать сеанс** (Start session). You can minimize the main window. The green panel follows speech and the blue panel follows slides. They can answer at the same time.
+6. Click **Завершить** (End) or **Остановить** (Stop) in the menu bar. **Closing either the meeting window or the main Sufler window leaves capture running.** Press ⌘Q to quit completely.
 
-![Экранная панель с переходом между вопросами](Docs/screen-answers.png)
+![Session setup with a collection, microphone, and Fast mode](Docs/session.png)
 
-- Для графика без подписи скажите, например, «Так, вопрос. Что изменилось на графике?». Для сравнения Суфлёр кратко держит в оперативной памяти предыдущую отличающуюся по тексту область, до 25 секунд. Это не запись всей демонстрации. Пауза очищает оба изображения.
-- Текст распознаётся на Mac с помощью Apple Vision из потока [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-in-macos). В ChatGPT может передаваться распознанный текст. Для мелких или плохо различимых слов возможна отправка увеличенного фрагмента внутри выделения. Для схем и задач с иллюстрацией может передаваться вся выбранная область, при сравнении также предыдущая. Если выделено всё окно, оно может попасть в запрос целиком. Видеопоток в облако не передаётся.
-- Основная модель выбирается в «Подключении». Для некоторых задач с формулами, чертежами или сравнением двух изображений Суфлёр может использовать GPT-6.3 Astra, если она доступна. Обе модели расходуют квоту подписки. Fast влияет на скорость и расход, а скорость чтения на панели задаётся отдельно.
-- Мелкий шрифт, рукописный текст, несколько колонок, движение поверх задания и защищённое от захвата видео могут помешать чтению. Нечёткие числа стоит проверить вслух. При пропуске используйте «Так, вопрос».
+### Screen questions and voice commands
 
-![Выбор области тестового окна](Docs/region.png)
+You can start with a blank slide. When questions appear, Sufler reads them automatically. It waits briefly while someone types, groups multiple-choice options with their prompt, and processes up to five questions per request. The first answer stays visible as later answers arrive.
 
-### Что происходит на паузе
+| What you want to do | How to do it |
+| --- | --- |
+| Read a question aloud yourself | Enable **Учитывать мой микрофон** (Include my microphone). Say **«Так, вопрос»** or **«Так, вот вопрос»**, then read the question. You can wait up to 10 seconds before reading. Screen capture is optional. |
+| Pick a question in a list | Click the arrows or say **«Второй вопрос»** (second question) or **«Следующий»** (next). A completed answer opens immediately. You can also pick a numbered topic by voice. |
+| Ask about an unlabeled chart | Say **«Так, вопрос. Что изменилось на графике?»** (What changed in the chart?). Keep the chart inside the selection. |
+| Change the captured area | Click **Область** (Region) after the meeting layout changes. The adjacent × disconnects the window. Choose a new window if the presentation moves. |
 
-Сеанс, история и обе ленты с готовыми ответами сохраняются. Текущие запросы прерываются. После возобновления видимые незавершённые задания могут быть отправлены заново. Уже отправленный запрос может израсходовать квоту. Во время паузы Суфлёр не распознаёт речь и изображение, не создаёт новых запросов и не добавляет реплики в историю.
+### Custom trigger phrases
 
-Микрофон и выбранное окно могут оставаться подключёнными, поэтому индикаторы macOS могут быть видны. Буфер хранит в памяти до **8 секунд системного звука всех приложений**. Микрофон и видео в него не входят. Для полного отключения захвата нажмите **Завершить**.
+Before starting a call, open **Сеанс → Фразы** (Session → Phrases) next to the window picker. Enter one phrase per line, try an example in **Проверить фразу** (Test phrase), then click **Сохранить** (Save). The text preview runs locally without the microphone or a model request. The list persists between sessions. Clear it to disable reading cues or click **Вернуть стандартные** to restore defaults.
 
-- **Продолжить** отбрасывает буфер и начинает с текущего момента.
-- **↶ 8 с** распознаёт сохранённый звук и продолжает слушать. Восстановленные реплики появляются в истории. Суфлёр передаёт их в ChatGPT отдельно от предыдущего диалога, чтобы ответить на последний вопрос из паузы и при необходимости учесть прежнюю тему. Если включена демонстрация, после обоих вариантов Суфлёр проверит текущий слайд.
+By default, you can say **«Зачитываю вопрос»** (“I’m reading the question”). These variations also work.
 
-## Звонки через встроенные динамики
+| What you say | What happens |
+| --- | --- |
+| «Так, я зачитываю вопрос. Где находится Байкал?» | Sufler asks “Где находится Байкал?” |
+| «Что ж, зачитываю вопрос» or «Чтож зачитываю вопрос» | Sufler waits up to 10 seconds for your next phrase. |
+| «Зачитываю наш вопрос» | The extra word «наш» is accepted. |
+| «Я не зачитываю вопрос» | The negation prevents activation. |
 
-С версии 1.1 Суфлёр автоматически включает WebRTC AEC3 вместе с микрофоном. Он сравнивает звук приложений и сигнал микрофона, учитывает задержку и отражения в комнате и подавляет эхо до распознавания речи. Микрофон остаётся активным, когда собеседник говорит. Для синхронизации Суфлёр буферизует около 80 мс звука микрофона. На канале собеседника такой задержки нет.
+Use two or three distinctive words. The matcher checks the beginning of your microphone turn, ignores case and punctuation, treats ё and е alike, and allows short introductions and common insertions. Keep the trigger words in order. Arbitrary synonyms may need their own line. List navigation and automatic screen answers work independently of the trigger list.
 
-С версии 1.1.1 дополнительный фильтр сравнивает звук микрофона с недавним воспроизведением на Mac. Если при высокой громкости в микрофон попадает похожий сигнал, Суфлёр дополнительно ослабляет его. Постороннюю речь из комнаты микрофон всё равно может принять за вашу.
+![Editor for custom voice triggers with a local text preview](Docs/triggers.png)
 
-Индикатор микрофона может реагировать на шум. Смотрите на распознанный текст. Если вопрос дублируется, уменьшите громкость динамиков и повторите тест. На большой громкости и в помещении с сильным эхом возможны остатки чужой речи. Обработка действует только внутри Суфлёра. Она не меняет звук, который Zoom, Meet или другой сервис передаёт участникам.
+### Reading a slide
 
-![Проверка двух каналов](Docs/sound.png)
+When a single question changes, Sufler tries to update just that answer. Editing a shared condition can change every answer. A slide that briefly disappears can reuse completed answers. If text is small, zoom the document and select the question block, including its conditions and options. Exclude chat, toolbars, and video tiles. Handwriting, multiple columns, motion, and protected video can cause missed questions. Check important numbers and names against the original.
 
-## Несколько файлов и поиск по смыслу
+![Selecting a region of a test window](Docs/region.png)
 
-В разделе **Материалы** выберите подборку и нажмите **Файлы и папки**. В одном окне можно отметить несколько документов с ⌘ или выбрать папку. Поддерживается перетаскивание. Вложенные папки читаются автоматически, скрытые файлы, ссылки и пакеты приложений пропускаются. Одинаковые имя и текст не добавляются повторно. При совпадении имён разные тексты сохраняются, а в выдаче одноимённые документы различаются номером. Если документов больше восьми, появится поле поиска по названию.
+### Pause and catch up
 
-![Материалы и подготовка вики](Docs/wiki.png)
+Click **Пауза** (Pause) in either panel to pause both. Sufler retains the conversation and the two feeds, interrupts pending requests, clears captured images, and stops recognition, new requests, and transcript updates. Submitted requests can still count toward quota. Unfinished visible tasks may restart on resume.
 
-### Как подготовиться
+While paused, Sufler keeps up to **eight seconds of system audio from all apps** in memory. The buffer excludes microphone audio and video. Capture devices may remain connected and macOS may still show their indicators. End the session to disconnect them.
 
-1. Сразу после импорта доступен поиск по исходным текстам. Суфлёр готовит локальный индекс заранее для выбранной подборки.
-2. Чтобы находить ответы при другой формулировке, нажмите **Собрать вики**. В этот момент ChatGPT через Codex получает **полный извлечённый текст и названия** документов небольшими группами. Проверяйте состав папки до запуска. В интерфейсе показано число групп для чтения. Дополнительные запросы нужны для сводок и иногда для пропущенных страниц. Сборка использует квоту подписки, без Fast. Импорт сам по себе не запускает сборку, старые подборки автоматически никуда не отправляются.
-3. Подготовку можно остановить. При запуске сеанса или смене подборки она тоже останавливается. Сохраняются полностью обработанные группы. Поиск по оригиналам и готовым страницам работает даже при неполной вики. Нажмите **Дополнить**, чтобы продолжить после остановки или после изменения текстов. Повторного чтения готовых неизменённых документов нет.
-4. Нажмите **Открыть**. Выберите тему, посмотрите сводку и раскройте название документа под выжимкой, чтобы прочитать исходный фрагмент. Кнопка **Файлы Markdown** покажет оглавление в Finder. Папку с файлами можно просматривать в редакторе Markdown. Правьте тексты в самом Суфлёре. Генерируемые файлы вики обновляются автоматически, внешние изменения в них не импортируются.
-5. На экране **Сеанс** выберите эту подборку. Вики используется для речи, уточнений, пробного вопроса и заданий с демонстрации. Никаких дополнительных действий в звонке не требуется.
+- **Продолжить** (Resume) discards the buffer and starts from now.
+- **↶ 8 с** transcribes the buffer and resumes. Recovered speech enters history. Sufler sends it separately from the earlier dialogue so the model can address the last missed question.
 
-![Темы и страницы источников в вики](Docs/wiki-reader.png)
+Both options recheck the current slide.
 
-### Как устроен поиск
+![Paused panel with resume and eight-second rewind controls](Docs/pause.png)
 
-В основе лежит [LLM Wiki Андрея Карпати](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f). При подготовке модель создаёт страницы источников, связанные понятия, типичные вопросы и сводки по общим темам. Там, где источники расходятся, модель может отметить противоречие. Большие документы делятся на части. Вики хранится отдельно для каждой подборки. При удалении или редактировании текста исключаются его прежние страницы и зависимые сводки.
+### Audio through built-in speakers
 
-Во время разговора поиск идёт на Mac по обратному индексу BM25. Он учитывает точные совпадения, варианты формулировок из вики и связи между страницами. Это поиск с заранее сгенерированным расширением словаря. Дополнительного обращения к модели для подбора фрагментов нет. В запрос ответа подставляются **оригинальные отрывки**, поэтому метки в подсказках указывают на документы. Сводка ИИ сама по себе не служит доказательством. Ошибки в связях и пропуски возможны. Если важны сумма, исключение или условие, проверьте оригинал.
+In **Проверить звук**, wait for **Эхоподавление включено** (Echo cancellation on). Click **Произнести тестовую фразу** (Play test phrase) and stay silent. The text should appear only under **Собеседник** (Other speaker). Repeat and talk over the test voice. Your words should appear under **Микрофон** (Microphone). A moving level meter alone is normal. If you see duplicate text, lower the speaker volume and retry.
 
-## Перед звонком
+WebRTC AEC3 uses system output as an echo reference before [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) transcribes the microphone. Sufler buffers about 80 ms of microphone audio for alignment and applies an additional filter for residual playback. Other voices in the room and loud reflections can still leak through. This processing affects only Sufler. Your meeting app handles its own outgoing audio.
 
-- **Материалы** → «Новая подборка». Добавляйте файлы или вставляйте текст. Поддерживаются TXT, Markdown, PDF с текстовым слоем, RTF, DOCX, PPTX, CSV и TSV. Пределы на документ составляют 64 МБ и 2 млн символов. Сканам нужен OCR. Приложение хранит копию текста, без автоматического обновления при изменении файла.
-- На экране **Сеанс** укажите сценарий, подборку и при желании вашу роль, задачу, имена и термины. Для философии выберите «Учёба и дискуссии». Перепроверьте контекст при смене темы, поскольку настройки сохраняются.
-- В разделе **Суфлёр** выберите **Разговор** или **С экрана**. Для каждой панели можно задать монитор, расположение, размер окна и текста, плотность фона и скорость чтения. Тяните миниатюру или выберите одну из девяти позиций. Пунктир показывает второе окно на том же мониторе. Нажмите **Показать на экране** и проверьте расположение поверх видеосвязи. Крестик закрывает предпросмотр.
-- В разделе **Подключение** выберите модель, условия срабатывания и при желании Fast. В новой установке по умолчанию используется GPT-6.1 Terra, если она доступна, и низкий уровень рассуждений. Fast ускоряет генерацию на поддерживаемых моделях, [быстрее расходует доступную квоту](https://learn.chatgpt.com/docs/agent-configuration/speed) и не гарантирует меньшую задержку первых слов. Учитывайте лимиты и настройки покупки кредитов своего аккаунта. Приложение не переключается на оплату по API.
-- Предупредите участников о расшифровке и обработке разговора и выбранной области экрана с ИИ, получите необходимые согласия. Следуйте правилам организации, встречи или учебного заведения. Для демонстрации выбирайте **отдельное окно**. При показе всего экрана подсказки могут быть видны.
+![Separate system audio and microphone transcripts during a sound check](Docs/sound.png)
 
-![Предпросмотр и выбор позиции на экране](Docs/layout.png)
+Sufler treats all app audio as one remote speaker. Close unrelated media and silence spoken alerts. The microphone supplies your side of the dialogue. **Muting your meeting does not mute Sufler’s microphone.**
 
-## Распознавание речи
+## Materials and LLM Wiki
 
-При некоторых ошибках в русских окончаниях Суфлёр сверяет последнее слово с контекстом, системным списком стран или промежуточными вариантами распознавания. Например, после «столица» название страны может требовать родительного падежа. Проверка выполняется на Mac без отдельного запроса к модели. В расшифровке наведите указатель на значок у исправленной реплики, чтобы увидеть исходный вариант. Экспорт и контекст подсказок используют исправленный текст. На старые записи это не влияет. Ошибки в окончаниях, именах и терминах всё ещё возможны.
+In **Материалы** (Materials), choose **Новая подборка** (New collection). Paste text, drag files in, or click **Файлы и папки** (Files and folders). Use ⌘ to select several documents or choose a folder to include subfolders.
 
-## Как работают уточнения
+Sufler supports TXT, Markdown, searchable PDF, RTF, DOCX, PPTX, CSV, and TSV. Each document can contain up to 2 million characters and occupy up to 64 MB. Run OCR on scans first. Sufler copies the extracted text. Changes to the original file do not sync automatically.
 
-В разделе **Подключение → Когда подсказывать** выберите **По смыслу разговора**. Это стандартный режим. Он включается автоматически, если в прошлой версии были выбраны «Вопросы и просьбы». Настройте режим до начала сеанса.
+Hidden files, symlinks, and app bundles are skipped. Entries with the same name and text are imported once. Different documents sharing a name get numbers in search results. A name filter appears above eight documents.
 
-- Модель оценивает законченную реплику собеседника вместе с недавним разговором. Необязательно повторять предмет обсуждения, произносить вопросительное слово или добиваться знака вопроса в расшифровке. Например, после обсуждения месячной экономии можно попросить «Мне бы эту сумму за год».
-- Суфлёр передаёт ваши слова отдельно от своего предыдущего ответа. Для цепочки уточнений он сохраняет исходный вопрос и ищет информацию в материалах по обеим темам. Новый сеанс начинается без реплик предыдущего.
-- Определение намерения и генерация ответа происходят в одном запросе. Если модель считает, что ответа не ждут, подсказка не появляется. Такая проверка тоже расходует квоту. Длинные монологи могут увеличить расход и задержку. Суфлёр локально отбрасывает пустые реплики, типовые проверки связи, короткие подтверждения и быстрые дубли распознавания. Обычные реплики с микрофона дают контекст. Для запроса используйте фразу «Так, вопрос» или выберите пункт слайда голосом.
-- Режим **Только явные вопросы** отправляет на оценку реплики со знаком вопроса и может пропускать просьбы. Режим **Также возражения** охватывает и непрямые возражения.
+![Collection with imported files and the optional wiki action](Docs/wiki.png)
 
-## Как читать ленту подсказок
+### Build and use a wiki
 
-- **Суфлёр → Скорость текста**. В окне разговора по умолчанию текст появляется по словам со скоростью 240 слов в минуту. Для экрана изначально включено «Без задержки». Диапазон от 90 до 480. Настройку можно менять во время звонка. «Без задержки» показывает текст по мере получения от модели. Темп показа не влияет на скорость генерации или сохранение полного ответа.
-- **Показать на экране** открывает оба окна с учебными примерами без обращения к модели. Круговая стрелка повторяет показ.
-- **Перемещение**. Потяните за верхнюю полосу со значком из четырёх стрелок. Суфлёр запомнит экран и положение. Стрелка справа сворачивает и разворачивает окно в сеансе. Окно принимает клики и прокрутку, поэтому при необходимости сдвиньте его с кнопок видеозвонка.
-- **Прокрутка**. Предыдущие вопросы, ответы и источники остаются в ленте до конца сеанса. Если прокрутить её вверх, новые ответы не сдвинут место чтения. Для возврата нажмите «Вниз» или прокрутите до конца.
-- **Сразу** раскрывает уже полученный текст, включая следующие ответы в очереди. Без нажатий Суфлёр допечатает предыдущий ответ и через короткую паузу начнёт следующий. Время, прошедшее с показа последнего слова, засчитывается в эту паузу. В основном окне «Сеанс» подсказки доступны без замедления.
-- После завершения разговора откройте **История → нужный сеанс → Подсказки**. Таймер скрытия из старых версий больше не используется.
+1. **Import.** Sufler prepares a local search index immediately. Import alone makes no model requests.
+2. **Build.** Review the collection, then click **Собрать вики** (Build wiki). This sends **file names and the full extracted text of new or changed documents** to ChatGPT through Codex in batches. The interface shows the number of reading batches. Cross-document summaries and retries for omitted pages can use additional requests. Preparation uses subscription quota with Fast off.
+3. **Resume.** Stopping, starting a call, or switching collections interrupts preparation. Completed pages remain available alongside the original texts. Use **Дополнить** (Continue) to process missing or changed content. Unchanged completed pages are reused.
+4. **Inspect.** Click **Открыть** (Open), select a topic, and expand a source name to read the original excerpt. **Файлы Markdown** (Markdown files) reveals the index in Finder. Edit source texts in Sufler. The app regenerates exported pages and does not import external edits.
+5. **Use.** Select the collection in **Сеанс**. Speech, follow-ups, test questions, and slide questions all use the same prepared collection.
 
-![Два ответа в плавающем окне](Docs/feed.png)
+![Wiki reader with topics, summaries, and expandable source excerpts](Docs/wiki-reader.png)
 
-## Во время и после разговора
+The design follows [Andrej Karpathy’s LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f). The model prepares source pages, related concepts, alternative questions, and topic summaries. It can flag disagreements. Large documents are split into parts. Each collection has its own wiki. Editing or removing text invalidates its old pages and dependent summaries.
 
-1. Перед разговором нажмите **Начать сеанс**. Сверните главное окно и вернитесь к звонку. Во время беседы ничего нажимать не нужно. Если нет окна, проверьте раздел «Суфлёр» и выбранный монитор.
-2. Любая речь из приложений на Mac считается речью собеседника. Закройте посторонние видео, выключите голосовые уведомления. Суфлёр не различает нескольких удалённых участников между собой. С вашим микрофоном связана отдельная дорожка «Я». При выключенном микрофоне ваши реплики не учитываются.
-3. Когда собеседник закончит фразу, приложение автоматически определяет вопросы и просьбы. Сначала ищет подходящие фрагменты локально. При совпадении может сразу показать выдержку с пометкой «Фрагмент», затем заменяет её ответом. «Общие знания» означают ответ модели без проверки в интернете. «Из разговора» означает контекст реплик. Имя документа означает указанный моделью источник. Возможны пропуски вопросов, ошибки распознавания, атрибуции и генерации. Проверяйте цифры и обещания.
-4. В конце нажмите **Завершить** или **Остановить** в меню Суфлёра в строке меню macOS. **Закрытие окна звонка или главного окна приложения само по себе захват не останавливает.** Выйти полностью можно через ⌘Q.
-5. В разделе **История** откройте сеанс. Доступны поиск, отдельный просмотр подсказок, локальный экспорт в Markdown и удаление.
+During calls, a local BM25 inverted index matches the original text, generated vocabulary, and page links. Retrieval requires no extra model call. Sufler passes **original excerpts** to the answering model and labels the sources. Check conditions, prices, and exceptions in the original documents.
 
-## Данные
+## Conversation and reading controls
 
-- Распознавание и поиск выполняются на устройстве. Программа не сохраняет аудиофайлы и видеозаписи и не передаёт звук в ChatGPT. При подключённом окне учитывайте передачу текста и возможную отправку изображения выбранной области. Микрофон Суфлёра работает независимо от кнопки mute в сервисе связи. Если эта опция включена, локальные реплики могут попасть в контекст даже при заглушённом микрофоне встречи.
-- На запрос в Codex передаются текущий вопрос или реплика собеседника, сценарий, заданный контекст, до 14 предыдущих реплик (до 3000 символов в сумме) и до четырёх фрагментов выбранной подборки с названиями. Для автоматических экранных заданий передаются до шести последних реплик и до 16 коротких фрагментов на группу, суммарно до 5 400 символов текста. Каждый пункт ищется в подборке отдельно. При наличии предыдущей подсказки добавляются до 650 символов её текста, предыдущий вопрос и исходный вопрос темы (до 450 символов каждый). Для маленькой подборки в запрос могут войти все её тексты. Запросы выполняются во временных потоках Codex. Обработка и хранение на стороне провайдера зависят от аккаунта и его настроек.
-- Настройки, тексты подборок, реплики и подсказки находятся в `~/Library/Application Support/Sufler/` в JSON-файлах без отдельного шифрования. Для каждой построенной вики каталог `Wiki/<UUID>/` содержит состояние, журнал, страницы и выдержки из оригиналов в Markdown. Удаление подборки убирает также сгенерированные для неё файлы. Хранятся до удаления. Экспорты и резервные копии управляются отдельно.
-- Приложение использует установленный Codex CLI через stdio. Клиент проверяет тип входа ChatGPT, отключает оболочку, поиск, приложения и плагины в своём процессе, запрашивает read-only и не принимает запросы на интерактивные действия. Дочерний процесс Codex запускается через /usr/bin/sandbox-exec с запретом чтения и записи в /Volumes, «Документах», «Загрузках» и на рабочем столе. CLI и его рабочие данные должны находиться вне этих папок. Если системная утилита недоступна, подключение не запускается. Используйте доверенные документы и штатную конфигурацию Codex.
+### Follow-up questions
 
-## Разработчикам
+Under **Подключение → Когда подсказывать** (Connection → When to suggest), choose a mode before starting a session.
 
-Для переноса на другие платформы пригодится [карта компонентов и проверок](Docs/porting.md).
+- **По смыслу разговора** (Use conversation context) is the default. After discussing monthly savings, a request like “What about a whole year?” can use the earlier topic. Sufler keeps your own words separate from its suggestions, retains the initial question, and searches for both the original topic and the follow-up. New sessions start with fresh dialogue.
+- **Только явные вопросы** (Explicit questions only) relies on question marks and can miss requests.
+- **Также возражения** (Include objections) also covers indirect objections.
 
-## Сборка из кода
+The default mode asks the model to decide whether to reply and to generate the answer in one request. A decision to skip a reply still uses quota. Local filters discard empty utterances, common sound checks, brief acknowledgments, and rapid recognition duplicates. Your microphone normally provides context. Use the reading cue to request an answer yourself.
 
-Нужны Xcode 16+ с поддержкой Swift 6, Git и современный Rust с поддержкой edition 2024. Используйте Terminal на Mac с Apple Silicon.
+Sufler checks some Russian word endings locally using context, interim transcripts, and localized country names. Hover over the correction icon to see the original. Exports and prompt context use the corrected text. This leaves older transcripts unchanged.
+
+### Model and response speed
+
+**Подключение** lets you select a model. New installations prefer GPT-6.1 Terra with low reasoning effort when available. For formulas, drawings, or comparisons, Sufler may use GPT-6.3 Astra if your account offers it. [Fast mode](https://learn.chatgpt.com/docs/agent-configuration/speed) can speed up generation and consume more quota. Time to the first word still varies. Check your account limits and credit settings. Sufler does not switch to API billing.
+
+### Arrange and read the panels
+
+Under **Суфлёр**, select **Разговор** (Conversation) or **С экрана** (Screen). Adjust the display, position, size, font, opacity, and reading speed for each. Drag the preview or choose one of nine positions. A dotted outline marks the other panel on the same display. The circular arrow replays the preview.
+
+![Panel position and reading speed controls](Docs/layout.png)
+
+- Drag the four-arrow handle to move a panel. Sufler remembers its display and position. The right arrow collapses the panel. Keep it clear of meeting controls because it accepts clicks and scrolling.
+- Speech defaults to 240 words per minute. Choose 90–480 or **Без задержки** (Show as received), the screen default. You can change this during a call. Reading speed affects display only. The session window always shows incoming text immediately.
+- Scroll up to read previous answers without losing your place. Click **Вниз** (Down) to return to the newest answer. Click **Сразу** (Show now) to reveal all received text. Otherwise each answer finishes before the next begins.
+- **Фрагмент** marks a matching excerpt shown while the model responds. **Общие знания** means the model used general knowledge without a web check. **Из разговора** refers to dialogue. A file name identifies a source selected by the model. Verify claims and citations.
+- Open **История** (History) after a call to search, review **Подсказки** (Suggestions), export Markdown, or delete a session.
+
+![Scrollable conversation feed with two responses](Docs/feed.png)
+
+## Privacy and storage
+
+| Data | Handling |
+| --- | --- |
+| Audio | Speech recognition runs on the Mac. Sufler saves no audio files and sends no raw audio to ChatGPT. See [pause behavior](#pause-and-catch-up). |
+| Screen | The macOS picker grants one window at a time. Apple Vision reads the selected region locally through [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-in-macos). ChatGPT can receive recognized text, a magnified crop for uncertain words, or the selected area for visual tasks. Selecting the entire window can send the entire window. For comparisons, the previous distinct view can be kept in memory for up to 25 seconds and sent as well. Sufler saves no video and does not upload the video stream. |
+| Speech prompts | Codex can receive the current utterance, scenario, brief, up to 14 recent turns totaling 3,000 characters, and up to four named source excerpts. A previous suggestion can add up to 650 characters, plus the preceding and original questions at up to 450 characters each. Small collections may fit in full. |
+| Screen prompts | Each group can use six recent turns and up to 16 short excerpts totaling 5,400 characters. Sufler searches each question separately. |
+| Wiki preparation | Explicitly building a wiki sends document names and full extracted text in batches. See [Build and use a wiki](#build-and-use-a-wiki). |
+| Local files | Settings, copied documents, transcripts, and suggestions persist as JSON under `~/Library/Application Support/Sufler/` without separate app-level encryption. `Wiki/<UUID>/` contains state, a log, Markdown pages, and excerpts. Deleting a collection removes its generated files. Manage exports and backups separately. |
+
+Sufler launches the installed Codex CLI over stdio in temporary threads. It checks ChatGPT sign-in, disables shell, search, apps, and plugins in its subprocess, requests read-only access, and declines interactive actions. Provider-side handling depends on your account and settings.
+
+The client uses `/usr/bin/sandbox-exec` to block subprocess access to `/Volumes`, Documents, Downloads, and Desktop. Keep the CLI and its working data outside those locations. The connection fails closed if the utility is missing.
+
+## Build from source
+
+Use an Apple Silicon Mac with Xcode 16 or newer, Swift 6, Git, and Rust with edition 2024 support.
 
 ```bash
 git clone https://github.com/vvvivaldy/sufler-macos.git
@@ -155,52 +177,35 @@ CONFIGURATION=release ./script/build_and_run.sh --build-only
 open dist
 ```
 
-Перетащите `dist/Sufler.app` в «Программы». Для запуска сборки разработчика используйте `./script/build_and_run.sh --verify`. Первый запуск скрипта подготовки собирает WebRTC AEC3 из закреплённой ревизии, скачивает нужные части закреплённой ревизии TinyASR, проверяет SHA-256 моделей, собирает библиотеку и распаковывает модели в игнорируемую Git папку `.vendor`. Для уже собранного приложения Rust не нужен.
+Drag `dist/Sufler.app` to Applications. Use `./script/build_and_run.sh --verify` to launch a development build. The preparation script builds pinned WebRTC AEC3 and TinyASR revisions, verifies model checksums, and unpacks the models into the ignored `.vendor/` directory. Rust is only required for the build.
 
-Обычный набор тестов не отправляет запросов. Для проверки ограничений дочернего процесса на временных файлах задайте `SUFLER_SANDBOX_TEST=1`. Опциональные проверки с реальными моделями используют квоту ChatGPT. Для включения установите `SUFLER_LIVE_TEST=1`. Для теста двух каналов задайте `SUFLER_SAMPLE_DIR` с файлами user.aiff и sample.aiff. Для проверки эха и одновременной речи задайте `SUFLER_ECHO_DIR` с файлами remote.aiff и local.aiff. Следующие команды готовят обе пары на macOS с русским голосом Milena.
+[Contribute and run tests](CONTRIBUTING.md) · [Guide for coding agents](AGENTS.md) · [Windows porting guide](Docs/porting.md)
 
-```bash
-mkdir -p .build/voices
-say -v Milena -o .build/voices/user.aiff 'Я уже отправил коллегам план обучения. Мы можем начать в понедельник.'
-say -v Milena -o .build/voices/sample.aiff 'Подскажите, сколько времени занимает внедрение системы и что входит в стоимость?'
-say -v Milena -o .build/voices/remote.aiff 'Тест звука. Сколько времени займёт подключение команды?'
-say -v Milena -r 195 -o .build/voices/local.aiff 'Я отправил договор в пятницу.'
-say -v Milena -o .build/voices/request.aiff 'Прям по порядку назовите.'
-say -v Milena -o .build/voices/correction.aiff 'А по порядку, и вы пропустили какую-то.'
-say -v Milena -r 165 -o .build/voices/read.aiff 'Так, вопрос. В чём заключается категорический императив Канта?'
-say -v Milena -r 175 -o .build/voices/recover.aiff 'Сколько дней займёт внедрение нашей системы?'
-say -v Milena -r 170 -o .build/voices/paused.aiff 'Кто сегодня хочет выпить кофе?'
-say -v Milena -r 165 -o .build/voices/ending.aiff 'Как называется столица Италии?'
-SUFLER_SPEECH_FIXTURE="$PWD/.build/voices/ending.aiff" SUFLER_CUE_DIR="$PWD/.build/voices" SUFLER_SAMPLE_DIR="$PWD/.build/voices" SUFLER_ECHO_DIR="$PWD/.build/voices" SUFLER_FOLLOWUP_AUDIO="$PWD/.build/voices" swift test
-```
+<a id="проверка-вики-и-сравнение-скорости"></a>
 
-Команда `SUFLER_LIVE_FOLLOWUP=1 swift test --filter FollowUpTests.testLiveFollowUp` запускает отдельную проверку с моделью на учебном диалоге. Она проверяет два уточнения, пропуск нейтрального сообщения и смену темы. Использует квоту подписки, до четырёх запросов. Модель можно выбрать через `SUFLER_TEST_MODEL`.
+## Wiki benchmark
 
-Переменная `SUFLER_REALTIME=1` включает подачу тестовых записей в темпе беседы и проверку определения вопроса до конца потока. `SUFLER_SNAPSHOTS=1` добавляет проверку в графической сессии macOS. На короткое время откроется тестовая панель, снимки только тестовых окон будут в `.build/`.
+The default tests cover importing 1,000 files, interruption and recovery, independent collections, missing responses, outdated summaries, and retrieval from originals. To reproduce the benchmark, run the following commands in order from the repository root.
 
-Для проверки видеопотока запустите `SUFLER_STREAM_TEST=1 swift test --filter 'ScreenStreamTests|LiveBoardTests'` в графическом сеансе. Тесты работают только со специально созданными окнами текущего процесса. Проверяются пустой кадр, набор текста, движение видеоплитки, список, исчезновение и возврат заданий, замена одной цифры и пауза. Для проверки с моделью можно добавить `SUFLER_LIVE_STREAM=1`. При этом отправляются искусственные задания и используется квота. Проверка `LiveBoardTests` сопоставляет отдельные ответы по слайду, материалам и речи. С `SUFLER_SPEECH_FIXTURE` голосовое событие берётся из тестовой записи. Переменные `SUFLER_LIVE_CHART=1` и `SUFLER_LIVE_CUES=1` включают отдельные платные по квоте тесты GuidanceTests с искусственной диаграммой и учебным диалогом. В проверку `SUFLER_LIVE_CUES=1` также входят смена темы и короткое уточнение после возврата звука.
+1. `SUFLER_LIVE_WIKI=1 swift test -c release --filter WikiLiveTests` uses ChatGPT quota with synthetic data. It prepares 48 pages, checks conflicting sources, and exercises both answer channels. The cache is `.build/wiki-synthetic-v1.json`.
+2. `SUFLER_WIKI_BENCH=1 swift test -c release --filter WikiBenchmarkTests` runs offline against that cache. It reports median and p95 search times, first-place hits, and top-four hits. It compares the 2.0.1 scan with the new index with and without wiki expansion.
 
-## Проверка вики и сравнение скорости
+<a id="результаты-контрольного-запуска"></a>
 
-Обычные тесты включают пакетное чтение 1 000 файлов, прерывание и продолжение, раздельные подборки, пропущенные ответы, устаревшие сводки и поиск по оригиналам. Для измерений на своём Mac выполните два шага в корне репозитория.
+### Results on Apple M1
 
-1. `SUFLER_LIVE_WIKI=1 swift test -c release --filter WikiLiveTests` отправляет только искусственные документы, проверяет сборку 48 страниц, отдельную пару противоречивых источников и ответы по двум каналам. Расходует квоту ChatGPT. Состояние искусственной вики кэшируется в `.build/wiki-synthetic-v1.json`.
-2. `SUFLER_WIKI_BENCH=1 swift test -c release --filter WikiBenchmarkTests` не обращается к сети. Выводит медиану и 95-й процентиль локального поиска в миллисекундах, а также число попаданий на первое место и в первые четыре результата. Сравниваются полный перебор из 2.0.1, обратный индекс без вики и индекс с вики. Набор из 48 заметок дополнен детерминированными страницами до 1 000 и 5 000 для проверки нагрузки. Время подготовки и генерация ответов измеряются отдельно.
+In the 2.1.0 benchmark, each method ran 72 questions eight times after warm-up, rotating the order of methods. The table shows median **local retrieval time** over 576 measurements per method and collection size in a Release build.
 
-### Результаты контрольного запуска
+| Notes | 2.0.1 scan | New index | New index with wiki |
+| ---: | ---: | ---: | ---: |
+| 48 | 0.098 ms | 0.052 ms | 0.061 ms |
+| 1,000 | 1.292 ms | 0.066 ms | 0.076 ms |
+| 5,000 | 7.272 ms | 0.100 ms | 0.105 ms |
 
-На Apple M1 в сборке Release каждый из 72 вопросов повторяли восемь раз после прогрева. Порядок методов менялся. В таблице приведена медиана **локального поиска** по подготовленным материалам за 576 измерений на каждый метод и размер.
+The inverted index accounts for the speedup. Wiki expansion added a small cost and helped retrieve paraphrased questions. On 48 synthetic documents, the correct source appeared in the top four for 49 of 72 queries without the wiki and 72 of 72 with it. For 24 deliberately reworded questions, the correct source ranked first 17 times with the wiki. These figures measure source retrieval. Answer accuracy and time to first word require separate tests.
 
-| Число заметок | Поиск 2.0.1 | Новый индекс | Новый индекс с вики |
-|---:|---:|---:|---:|
-| 48 | 0,098 мс | 0,052 мс | 0,061 мс |
-| 1 000 | 1,292 мс | 0,066 мс | 0,076 мс |
-| 5 000 | 7,272 мс | 0,100 мс | 0,105 мс |
+Preparing 48 pages with GPT-6.1 Terra took about 2 minutes 15 seconds and six requests. An unchanged rerun required no requests. The model did not see the evaluation questions during preparation. The larger sets used programmatically generated extra documents and aliases. Timings exclude preparation, speech recognition, OCR, network latency, and generation.
 
-Ускорение даёт обратный индекс. Вики немного увеличила время поиска в этом запуске и помогла подобрать источники при другой формулировке. На 48 искусственных заметках правильный документ оказался среди первых четырёх в 49 из 72 случаев без вики и в 72 из 72 с ней. На 24 специально перефразированных вопросах первый результат с вики был верен в 17 случаях, поэтому в ответ передаются несколько подходящих отрывков.
+## License
 
-Первичная сборка 48 страниц через GPT-6.1 Terra заняла около 2 мин 15 с и шесть запросов. Повторный запуск без изменений не потребовал запросов. Для проверки нагрузки на больших подборках дополнительные страницы созданы программно. Контрольные вопросы при подготовке вики модели не передавались. Время подготовки, распознавания речи и экрана, ожидания сети и генерации ответа в медиану поиска не входит. На других материалах результаты могут отличаться.
-
-## Лицензия
-
-Код Суфлёра распространяется под [GNU GPL v3 или более поздней версии](LICENSE). [TinyASR](https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b), его заголовок C и модель en-ru-uk — GPL-3.0-or-later. [Silero VAD](https://github.com/snakers4/silero-vad) используется по [лицензии MIT](Licenses/Silero.txt). [WebRTC AEC3](https://github.com/Enaium/webrtc-aec3/tree/4252234fc2101396d30820ada8c9fc28050cc697) распространяется по [BSD 3-Clause](Licenses/WebRTC.txt) и включает [Ooura FFT](Licenses/Ooura.txt). Сторонний Codex CLI устанавливается отдельно. Проект не является официальным клиентом Telegram или OpenAI.
+Sufler is available under [GPL-3.0-or-later](LICENSE). [TinyASR](https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b), its C header, and the en-ru-uk model use GPL-3.0-or-later. [Silero VAD](https://github.com/snakers4/silero-vad) uses the [MIT license](Licenses/Silero.txt). [WebRTC AEC3](https://github.com/Enaium/webrtc-aec3/tree/4252234fc2101396d30820ada8c9fc28050cc697) uses [BSD 3-Clause](Licenses/WebRTC.txt) and includes [Ooura FFT](Licenses/Ooura.txt). Install Codex CLI separately. Sufler is an independent project with no affiliation to Telegram or OpenAI.

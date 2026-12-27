@@ -1,24 +1,29 @@
-# Карта проекта для переноса на Windows
+# Porting Sufler to Windows
 
-Текущая сборка использует macOS. При переносе можно сохранить поведение и форматы данных, заменив системные компоненты. В репозитории нет готовой сборки для Windows.
+**English** · [Русский](porting.ru.md) · [Home](../README.md)
 
-## Что переиспользовать
+The current app runs on macOS. There is no Windows binary in this repository. A port can keep the session model, data formats, and observable behavior while replacing the macOS integrations.
 
-- В [Types.swift](../Sources/Sufler/Models/Types.swift) описаны настройки, подборки и история. Идентификаторы объектов — UUID. Swift JSONEncoder по умолчанию хранит Date как секунды с 1 января 2001 года UTC. Поле `origin` у подсказки появилось в 2.0. Начиная с 2.0.1 у исправленной реплики есть необязательное поле `originalText`. [SpeechEndings](../Sources/Sufler/Services/SpeechEndings.swift) использует локализованный на русский язык перечень стран и промежуточные гипотезы распознавания. Исходный текст остаётся на устройстве.
-- [Conversation](../Sources/Sufler/Services/Conversation.swift), [ReplyContext](../Sources/Sufler/Services/ReplyContext.swift) и [MaterialIndex](../Sources/Sufler/Services/MaterialIndex.swift) отвечают за отбор реплик, локальный поиск и формат ответа. Маркер [skip] пропускает реплику. Для обычного ответа используется один запрос. Сначала передаётся объект «Контекст» с историей, затем «Сейчас» с поводом и новой репликой. Это правило действует и при возврате звука из паузы.
-- [MaterialImport](../Sources/Sufler/Services/MaterialImport.swift) обходит выбранные каталоги. [WikiBook](../Sources/Sufler/Models/WikiBook.swift) отделяет локальные копии текстов от карточек, сводок и связей. [WikiCompiler](../Sources/Sufler/Services/WikiCompiler.swift) отправляет до 12 частей за раз только по запросу пользователя и сохраняет прогресс. Для поиска не нужен сетевой вызов. Ссылки должны возвращать проверяемые оригиналы. [Тесты вики](../Tests/SuflerTests/WikiTests.swift) проверяют повторное использование, снятие устаревших данных и прерывание.
-- [CallInput](../Sources/Sufler/Models/CallInput.swift) и [ScreenMemory](../Sources/Sufler/Services/ScreenMemory.swift) отделяют вопрос с экрана от речи. Передавайте в этот слой распознанные строки с сохранённой нумерацией. Изображения не входят в Meeting. Версия 2.1 добавляет необязательное поле `screenNumber` для подсказок и `screenStyle` в настройках. Если второй стиль отсутствует, вычислите начальное положение на противоположном краю и включите мгновенное чтение.
-- [ScreenAnswers](../Sources/Sufler/Services/ScreenAnswers.swift) ведёт отдельную очередь экрана. [ScreenBatch](../Sources/Sufler/Services/ScreenBatch.swift) группирует до пяти заданий с локальными для запроса номерами. Ответы сопоставляются с вопросами по этим номерам и постоянным UUID. Устаревший ответ не должен заменять новый. Сценарии смены слайда и паузы можно воспроизвести без модели по [тестам очереди](../Tests/SuflerTests/ScreenQueueTests.swift).
-- [SessionStore](../Sources/Sufler/Stores/SessionStore.swift) связывает источники реплик и управляет паузой, очередью, историей и лентой. [ReadingFeed](../Sources/Sufler/Models/ReadingFeed.swift) отделяет скорость чтения от скорости генерации.
+## Shared behavior and file formats
 
-## Что зависит от платформы
+- [Types.swift](../Sources/Sufler/Models/Types.swift) defines preferences, collections, and history. IDs are UUIDs. Swift’s default JSON date encoding counts seconds from 2001-01-01 UTC. Hint `origin` arrived in 2.0, optional utterance `originalText` in 2.0.1. [SpeechEndings](../Sources/Sufler/Services/SpeechEndings.swift) checks Russian country names and intermediate transcripts locally.
+- [Conversation](../Sources/Sufler/Services/Conversation.swift), [ReplyContext](../Sources/Sufler/Services/ReplyContext.swift), and [MaterialIndex](../Sources/Sufler/Services/MaterialIndex.swift) handle turn selection, local retrieval, and answer formatting. A single ordinary request puts history in `Контекст` before the current utterance and its origin in `Сейчас`. Preserve this order on rewind. The model can return `[skip]` to suppress a suggestion.
+- [MaterialImport](../Sources/Sufler/Services/MaterialImport.swift) walks selected folders. [WikiBook](../Sources/Sufler/Models/WikiBook.swift) separates source texts from summaries and links. [WikiCompiler](../Sources/Sufler/Services/WikiCompiler.swift) sends up to 12 parts per batch on explicit request and saves progress. Search runs locally and returns original passages. [WikiTests](../Tests/SuflerTests/WikiTests.swift) cover reuse, invalidation, and interruption.
+- [CallInput](../Sources/Sufler/Models/CallInput.swift) and [ScreenMemory](../Sources/Sufler/Services/ScreenMemory.swift) separate speech and screen prompts. Preserve line numbering during OCR. Never persist frames in a meeting. Version 2.1 added optional hint `screenNumber` and preference `screenStyle`. Without a saved screen style, start at the opposite edge of the display with immediate text rendering.
+- [ReadingCue](../Sources/Sufler/Models/ReadingCue.swift) matches only local microphone turns. Version 2.2 adds optional `readingPhrases` to preferences. An absent key selects defaults, while an empty array disables reading cues. Preserve the actual question after stripping the trigger. Keep list navigation independent.
+- [ScreenAnswers](../Sources/Sufler/Services/ScreenAnswers.swift) maintains a separate answer queue. [ScreenBatch](../Sources/Sufler/Services/ScreenBatch.swift) groups up to five tasks, with request-local numbers and stable UUIDs. Discard stale responses. [ScreenQueueTests](../Tests/SuflerTests/ScreenQueueTests.swift) exercise changes and pauses offline.
+- [SessionStore](../Sources/Sufler/Stores/SessionStore.swift) coordinates input, pauses, queues, and history. [ReadingFeed](../Sources/Sufler/Models/ReadingFeed.swift) separates display speed from generation.
 
-| Подсистема | Точка входа на Mac | Что требуется от реализации |
-|---|---|---|
-| Аудио | AudioInput, SpeechEngine, EchoCanceller | Раздельный захват вывода и микрофона, временные отметки, моно 16 кГц, эхоподавление перед TinyASR |
-| Пауза | PlaybackMemory, SpeechEngine | Остановить распознавание обоих каналов. До 128 000 последних отсчётов вывода в памяти. Восстановление только по явной команде. Сбрасывать хвосты декодеров |
-| Изображение | ScreenInput, SlideReader | Явный выбор одного окна, обрезка до OCR и кодирования, хранение только актуального кадра в очереди. При потере окна отключить источник |
-| Подписка | CodexClient | Запуск локального Codex app-server через stdio. Проверка типа входа, временная рабочая папка, ограничение доступа дочернего процесса к файлам. sandbox-exec доступен только на macOS |
-| Панели | Overlay | Отдельные окна разговора и экрана без смены фокуса. Независимые положение, прокрутка и темп. Общая пауза. Переход между пунктами слайда мышью или голосом |
+## Platform integrations
 
-Начните с тестов [ScreenLogicTests](../Tests/SuflerTests/ScreenLogicTests.swift), [PauseTests](../Tests/SuflerTests/PauseTests.swift) и [FollowUpTests](../Tests/SuflerTests/FollowUpTests.swift). Синтетические данные для звуковых сценариев описаны в [README](../README.md#сборка-из-кода). Не кладите в форк реальные разговоры, снимки экрана, ключи и данные входа.
+| Area | macOS implementation | Behavior to preserve |
+| --- | --- | --- |
+| Audio | AudioInput, SpeechEngine, EchoCanceller | Capture playback and microphone separately, align timestamps, convert to 16 kHz mono, and cancel echo before TinyASR. |
+| Pause | PlaybackMemory, SpeechEngine | Stop both recognizers and reset decoder state. Keep at most 128,000 recent playback samples in RAM. Replay only on explicit request. |
+| Screen | ScreenInput, SlideReader | Let the user select one window. Crop before OCR or encoding. Queue only the latest frame. Disconnect when the window disappears. |
+| Account | CodexClient | Launch the local Codex app-server over stdio. Check sign-in type, isolate the working folder, and restrict child process access. Replace macOS-specific sandbox-exec with platform protections. |
+| Panels | Overlay | Keep two independently positioned, scrollable panels with separate pacing, shared pause, and mouse or voice navigation. Avoid taking focus from the call. |
+
+## First checks
+
+Start with [ScreenLogicTests](../Tests/SuflerTests/ScreenLogicTests.swift), [ReadingCueTests](../Tests/SuflerTests/ReadingCueTests.swift), [PauseTests](../Tests/SuflerTests/PauseTests.swift), and [FollowUpTests](../Tests/SuflerTests/FollowUpTests.swift). The [contributor guide](../CONTRIBUTING.md#testing-changes) includes synthetic audio fixtures. Keep real conversations, private screenshots, account data, and credentials out of the fork.
