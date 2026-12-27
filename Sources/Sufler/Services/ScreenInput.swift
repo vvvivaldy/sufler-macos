@@ -67,6 +67,10 @@ final class ScreenInput: NSObject, ObservableObject, SCContentSharingPickerObser
         let c = SCStreamConfiguration()
         c.width = Int(windowSize.width) + (padded ? 2 : 0)
         c.height = Int(windowSize.height)
+        // Force a new surface after a pause without stretching the image.
+        // ScreenCaptureKit can change its output width by two pixels. Keep
+        // the content rectangle and the crop fixed in both configurations.
+        c.destinationRect = CGRect(origin: .zero, size: windowSize)
         c.queueDepth = 3
         c.pixelFormat = kCVPixelFormatType_32BGRA
         c.showsCursor = false
@@ -89,7 +93,7 @@ final class ScreenInput: NSObject, ObservableObject, SCContentSharingPickerObser
         let scale = min(max(CGFloat(filter.pointPixelScale), 1), 1920 / size.width, 1440 / size.height)
         windowSize = CGSize(width: max(2, Int(size.width * scale) / 2 * 2),
                             height: max(2, Int(size.height * scale) / 2 * 2))
-        let output = WindowFrames()
+        let output = WindowFrames(contentSize: windowSize)
         let input = SCStream(filter: filter, configuration: configuration(), delegate: output)
         stream = input
         sink = output
@@ -231,6 +235,12 @@ private final class WindowFrames: NSObject, SCStreamOutput, SCStreamDelegate {
 
     let queue = DispatchQueue(label: "sufler.frames", qos: .userInitiated)
     var stopped: (() -> Void)?
+    private let contentSize: CGSize
+
+    init(contentSize: CGSize) {
+        self.contentSize = contentSize
+    }
+
     private lazy var scanner = SlideScanner(queue: queue)
     private var mode = Mode.off
     private var area = VideoRegion.whole
@@ -260,7 +270,7 @@ private final class WindowFrames: NSObject, SCStreamOutput, SCStreamDelegate {
             guard now - lastPreview > 0.18 else { return }
             lastPreview = now
         }
-        guard let image = VideoRegion.copy(buffer, area: area) else { return }
+        guard let image = VideoRegion.copy(buffer, area: area, contentSize: contentSize) else { return }
         if mode == .preview {
             DispatchQueue.main.async { [receive] in receive?(.preview(image)) }
         } else { scanner.accept(image) }

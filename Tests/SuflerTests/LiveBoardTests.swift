@@ -74,6 +74,19 @@ final class LiveBoardTests: XCTestCase {
         XCTAssertEqual(scheduled.count, 1)
         XCTAssertEqual(scheduled.first?.first?.text, question)
 
+        // A fresh frame is needed even if a still slide hasn't changed on pause.
+        // Resampling it at a different width can change text at the edges.
+        let still = try XCTUnwrap(memory.current?.image)
+        for _ in 0..<2 {
+            input.pause()
+            memory.pause()
+            input.listen()
+            try await wait("Нет свежего кадра после паузы") { memory.current?.image != nil }
+            let resumed = try XCTUnwrap(memory.current?.image)
+            XCTAssertTrue(resumed == still, "Захват неизменного слайда поменял пиксели после паузы")
+            XCTAssertEqual(scheduled.count, 1)
+        }
+
         let tile = NSView(frame: CGRect(x: 640, y: 5, width: 155, height: 70))
         tile.wantsLayer = true
         window.contentView?.addSubview(tile)

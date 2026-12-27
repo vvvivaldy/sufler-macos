@@ -23,11 +23,14 @@ enum VideoRegion {
 
     /// Copy only the crop. Never hold the window server's surfaces while OCR
     /// runs, or carry pixels outside the user's selection into image encoding.
-    static func copy(_ buffer: CVPixelBuffer, area: CGRect) -> CGImage? {
+    static func copy(_ buffer: CVPixelBuffer, area: CGRect, contentSize: CGSize) -> CGImage? {
         guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA else { return nil }
         let region = area.intersection(whole)
         guard !region.isNull, !region.isEmpty else { return nil }
-        let w = CGFloat(CVPixelBufferGetWidth(buffer)), h = CGFloat(CVPixelBufferGetHeight(buffer))
+        // The extra column pair in the output surface is not part of the window.
+        let w = contentSize.width, h = contentSize.height
+        guard w > 0, h > 0, w <= CGFloat(CVPixelBufferGetWidth(buffer)),
+              h <= CGFloat(CVPixelBufferGetHeight(buffer)) else { return nil }
         let left = Int(ceil(region.minX * w)), top = Int(ceil(region.minY * h))
         let width = Int(floor(region.maxX * w)) - left, height = Int(floor(region.maxY * h)) - top
         guard width >= 2, height >= 2,
@@ -141,9 +144,16 @@ enum SlideReader {
         return page
     }
 
-    /// Small participant names and toolbar chips can come and go around a
-    /// stationary document. Require a clear gap and a second, larger text block.
-    /// Keep quantities, conditions, options and questions even at the edge.
+    // A clipped meeting clock and the room identifier often become one
+    // unstable OCR row. Restrict the match to an isolated strip near an edge.
+    private static let meetingChrome = try! NSRegularExpression(
+        pattern: #"(?i)^(?:.{0,14}?\b[a-z]{2,3}[- ][a-z]{4}-[a-z]{2,3}\b.{0,5}|(?:\d{1,2}:\d\d\s*[|•]?)|.{0,7}(?:демонстрация вкладки|демонстрировать эту \w{1,2}кладку|закрыть доступ|вы показываете экран|you are presenting|sharing this tab|stop sharing)\b.*)$"#)
+    private static let partialClock = try! NSRegularExpression(pattern: #"^\d{1,2}\.\d\d$"#)
+    private static let cutBadge = try! NSRegularExpression(pattern: #"\([\p{L} ]{0,4}$"#)
+
+    /// Ignore peripheral participant badges and toolbars. Keep centered headings,
+    /// quantities, conditions and answer choices, even in a smaller font. A
+    /// two-pixel resize on resume must not flip the heading in and out of a key.
     static func excludingBadges(_ rows: [(String, CGRect)], size: CGSize) -> [(String, CGRect)] {
         let prompts = rows.filter { text, box in
             text.count >= 6 && (text.hasSuffix("?") || ScreenPage.startsTask(text))
@@ -151,16 +161,49 @@ enum SlideReader {
         guard !prompts.isEmpty else { return rows }
         let h = prompts.map(\.height).sorted()[prompts.count / 2]
         let body = prompts.reduce(CGRect.null) { $0.union($1) }
+        func isolated(_ box: CGRect) -> Bool {
+            box.maxY < body.minY - 2.5 * h || box.minY > body.maxY + 2.5 * h ||
+                box.minX > body.maxX + h * 5 || box.maxX < body.minX - h * 5
+        }
+        func matches(_ regex: NSRegularExpression, _ value: String) -> Bool {
+            regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) != nil
+        }
+        let chrome = rows.filter { text, box in
+            box.height < h * 0.96 && isolated(box) &&
+                (box.midY < size.height * 0.26 || box.midY > size.height * 0.74) &&
+                matches(meetingChrome, text)
+        }.map(\.1)
+        // A toolbar can be read either as a single string or as individual
+        // controls. Group only distant, small, horizontally aligned labels.
+        let controls = rows.filter { text, box in
+            box.midY < size.height * 0.20 && box.height < h * 0.96 && isolated(box) &&
+                text.first?.isUppercase == true && text.count <= 25 && !text.contains(where: \.isNumber)
+        }.map(\.1)
         return rows.filter { text, box in
-            guard box.height < h * 0.80, text.count <= 45,
-                  box.maxY < body.minY - 2.5 * h || box.minY > body.maxY + 2.5 * h ||
-                    box.minX > body.maxX + h * 5 || box.maxX < body.minX - h * 5,
-                  box.midY < size.height * 0.17 || box.midY > size.height * 0.83 ||
-                    box.midX > size.width * 0.84 || box.midX < size.width * 0.16,
-                  !text.contains(where: { $0.isNumber || "?!:;=+%≥≤<>()".contains($0) }),
-                  !text.hasSuffix("."), !ScreenPage.startsTask(text), !ScreenPage.visual(text),
-                  text.split(whereSeparator: \.isWhitespace).count <= 5 else { return true }
-            return false
+            guard box.height < h * 0.96, isolated(box) else { return true }
+            if chrome.contains(box) { return false }
+            let side = box.midX > size.width * 0.82 || box.midX < size.width * 0.18
+            let band = chrome.contains { abs($0.midY - box.midY) < h * 0.7 }
+            let edge = min(box.minY, size.height - box.maxY) < h * 0.35
+            if side && band && matches(partialClock, text) { return false }
+            let words = text.split(whereSeparator: \.isWhitespace)
+            guard !ScreenPage.startsTask(text), !ScreenPage.visual(text),
+                  !text.contains(")"),
+                  !words.contains(where: { ["не", "без", "кроме", "если"].contains($0.lowercased()) })
+            else { return true }
+            if side && (edge || band) && text.count <= 45 && matches(cutBadge, text) {
+                let name = band ? text.dropFirst() : text[...]
+                if !name.contains(where: \.isNumber) { return false }
+            }
+            guard !text.contains(where: { $0.isNumber || "?!;=+%≥≤<>(".contains($0) }) else { return true }
+            if band && (side || text.normalized.contains("meet.google.com")) { return false }
+            guard !text.contains(":"), !text.hasSuffix(".") else { return true }
+            if box.midY < size.height * 0.2 && controls.count >= 4 &&
+                controls.lazy.filter({ abs($0.midY - box.midY) < h * 0.55 }).prefix(4).count == 4 { return false }
+            // Several short title-case controls on a single line below the slide.
+            if box.midY < size.height * 0.20, box.width > size.width * 0.18,
+               words.filter({ $0.first?.isUppercase == true && $0.count <= 12 }).count >= 3 { return false }
+            return !(side && box.height < h * 0.8 && words.count <= 5)
         }
     }
 

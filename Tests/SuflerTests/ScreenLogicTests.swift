@@ -193,3 +193,86 @@ extension ScreenLogicTests {
         XCTAssertEqual(rows.map(\.0), [question])
     }
 }
+
+extension ScreenLogicTests {
+    func testMeetingHeaderDoesNotChangeTheQuestionsAfterPause() throws {
+        // Vision can read a cut clock and a room identifier as one row.
+        // On the next frame only the far end of the participant badge remains.
+        let size = CGSize(width: 1306, height: 546)
+        let clock = CGRect(x: 0, y: 534, width: 194, height: 12)
+        let name = CGRect(x: 1166, y: 532, width: 140, height: 14)
+        let title = "ИСТОРИЯ / ИСТОЧНИКИ"
+        let heading = CGRect(x: 476, y: 470, width: 354, height: 23)
+        let footer = CGRect(x: 280, y: 15, width: 740, height: 17)
+        let main = [
+            ("Сколько будет 31 плюс 12?", CGRect(x: 170, y: 304, width: 350, height: 29)),
+            ("Какая столица у Италии?", CGRect(x: 170, y: 242, width: 325, height: 29)),
+            ("Назовите самую длинную реку в Европе.", CGRect(x: 170, y: 182, width: 558, height: 30)),
+        ]
+        let variations = [
+            [(title, heading)],
+            [("11:34 | abc-defg-hij ©", clock), ("Иван Иванов (П", name), (title, heading)],
+            [
+                ("11.35", clock), ("abc-defg-hij", clock.offsetBy(dx: 120, dy: 0)),
+                ("3 Иван Иванов (n", name), (title, heading),
+            ],
+            [("<v.L4 ab defg-hij", clock), ("Участник (I", name), (title, heading)],
+            [("Автор (П", name), (title, heading.insetBy(dx: 0, dy: -1))],
+            [
+                (
+                    "Демонстрация вкладки test.example здесь: meet.google.com",
+                    CGRect(x: 278, y: 520, width: 610, height: 16)
+                ),
+                ("11:37 | abc-defg-hij", clock.offsetBy(dx: 0, dy: -54)),
+                ("2 Пользователь (п", name.offsetBy(dx: 0, dy: -54)), (title, heading.offsetBy(dx: 0, dy: -58)),
+            ],
+            [(title, heading), ("Чистый лист Список Правка Набор Вики Речь на паузе", footer)],
+            [(title, heading), ("11:37 | abc-defg-hi @", clock), (": автор трансляции.", name)] +
+                ["Повторить", "Правка", "Набор", "Текст", "Речь"].enumerated().map { n, label in
+                    (label, CGRect(x: 265 + 100 * n, y: 17, width: 87, height: 17))
+                },
+        ]
+        let expected = ScreenPage(text: ([title] + main.map(\.0)).joined(separator: "\n")).tasks
+        XCTAssertEqual(expected.count, 3)
+        var memory = ScreenMemory()
+        for (i, header) in variations.enumerated() {
+            let rows = SlideReader.excludingBadges(header + main, size: size)
+            let page = ScreenPage(text: rows.map(\.0).joined(separator: "\n"))
+            XCTAssertEqual(page.tasks.map(\.key), expected.map(\.key), "variant \(i): \(page.text)")
+            if i == 0 {
+                XCTAssertNotNil(memory.update(page))
+            } else {
+                XCTAssertNil(memory.update(page), "the same list reappeared, variant \(i)")
+            }
+            memory.pause()
+        }
+    }
+
+    func testSharedConditionsRemainSignificantEvenAtTheEdge() throws {
+        let prompt = ("Сколько останется?", CGRect(x: 120, y: 184, width: 290, height: 28))
+        let tiny = CGRect(x: 1, y: 399, width: 210, height: 11)
+        let lower = CGRect(x: 205, y: 2, width: 423, height: 16)
+        let size = CGSize(width: 820, height: 410)
+        for condition in [
+            "Цена 7,5 рубля", "Из 11:35 вычесть 25 минут", "Скидка не действует",
+            "Поезд вышел в 12:34", "б) Пятьсот", "3,14", "7.50", "Цены 125 (р", "В 2025 году", "A = 4",
+            "Условия для тарифа «Базовый»", "Найдите значение x", "Испания и Франция",
+        ] {
+            let rect = condition.contains(where: \.isNumber) ? tiny : lower
+            let rows = SlideReader.excludingBadges([(condition, rect), prompt], size: size)
+            XCTAssertTrue(rows.map(\.0).contains(condition), condition)
+        }
+        let badge = ("09:37 | abc-defg-hij", CGRect(x: 0, y: 399, width: 145, height: 11))
+        for option in ["б) Пятьсот", "Цена не меняется", "Ещё 30 штук", "без скидки"] {
+            let item = (option, CGRect(x: 678, y: 399, width: 136, height: 11))
+            let rows = SlideReader.excludingBadges([badge, item, prompt], size: size)
+            XCTAssertTrue(rows.map(\.0).contains(option), option)
+        }
+        let preferences = [("Условия для тарифа «Базовый»", lower), ("Условия для тарифа «Семейный»", lower)]
+        let keys = try preferences.map { row in
+            let content = SlideReader.excludingBadges([prompt, row], size: size).map(\.0).joined(separator: "\n")
+            return try XCTUnwrap(ScreenPage(text: content).tasks.first?.key)
+        }
+        XCTAssertNotEqual(keys[0], keys[1])
+    }
+}
