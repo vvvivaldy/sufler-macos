@@ -97,6 +97,36 @@ h1 path { stroke-dasharray: 1; animation: draw .67s .15s ease-out backwards }
 .compat div:nth-of-type(3) svg { height: 1.48em }
 .compat div:last-child svg { height: 1.35em }
 .block { padding-block: clamp(70px,7vw,110px) }
+.speed { --sea: #143937; margin-bottom: clamp(44px,6.6vw,96px); padding: clamp(32px,4vw,60px); background: var(--sea); color: #fff; border-radius: clamp(22px,2.4vw,36px) }
+.speed h2 { color: #fff; font-size: clamp(36px,4.35vw,62px); text-wrap: balance }
+.speed .method { color: #c1d8d2; margin-top: .75em; text-wrap: pretty }
+.timing { margin-block: 2em; display: grid; grid-template-columns: repeat(2,1fr) }
+.timing article+article { border-left: 1px solid #ffffff3d; padding-left: 12% }
+.timing h3 { display: flex; align-items: center; gap: .55em; font-size: clamp(19px,1.8vw,26px); line-height: 1.24; font-weight: 580 }
+.timing h3 svg { color: var(--bright) }
+.timing strong { display: block; color: var(--bright); font-size: clamp(64px,6.8vw,100px); font-weight: 670; line-height: 1.15; letter-spacing: -.06em; margin: .1em 0 }
+.timing strong small { font-size: .53em; font-weight: 550; letter-spacing: -.025em }
+.timing p { max-width: 24em; margin-right: 1em; color: #e3eeeb; line-height: 1.4; text-wrap: pretty }
+.speed details { color: #c1d8d2; border-top: 1px solid #ffffff3d; padding-top: 1.3em; font-size: .96em }
+.speed summary,.speed details[open] summary,.speed summary:hover { width: fit-content; color: var(--bright) }
+.speed details a { text-decoration: underline; text-underline-offset: .17em }
+.speed details p { max-width: 67em }
+.speed table { margin-top: 1.2em; width: 100%; font-size: .94em; border-collapse: collapse; font-variant-numeric: tabular-nums }
+.speed th,.speed td { padding: .5em .35em; border-bottom: 1px solid #ffffff29; text-align: center }
+.speed th { font-weight: 600; color: #fff }
+.speed th:first-child { padding-left: 0; text-align: left }
+@media(max-width:740px) {
+  .speed { padding: clamp(20px,6vw,32px) }
+  .speed h2 { font-size: clamp(28px,8.5vw,39px) }
+  .timing { display: block; margin-block: 1.45em }
+  .timing article+article { border-left: 0; border-top: 1px solid #ffffff3d; padding: 1.45em 0 0; margin-top: 1.45em }
+  .timing p { margin-right: 0 }
+  .speed table { display: flex; gap: .6em }
+  .speed thead,.speed tbody { display: flex }
+  .speed tbody { flex: 1 }
+  .speed tr { display: flex; flex: 1; flex-direction: column }
+  .speed th:first-child,.speed td { padding: .34em .2em; text-align: center }
+}
 h2 { font-size: clamp(44px,5.15vw,74px); line-height: 1.09; margin-left: -.04em; letter-spacing: -.04em }
 .features { margin-top: min(4.65vw,66px); position: relative }
 .features article { border-bottom: 1px solid var(--rule) }

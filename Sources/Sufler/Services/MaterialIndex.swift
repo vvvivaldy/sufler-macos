@@ -9,7 +9,7 @@ struct Passage: Equatable {
     /// Require visible overlap in a short, unmodified original excerpt.
     func excerpt(for question: String) -> Passage? {
         guard relevant else { return nil }
-        let terms = Set(MaterialIndex.tokens(question).filter { $0.count >= 4 && $0.contains(where: \.isLetter) })
+        let terms = MaterialIndex.topicTerms(question)
         guard !terms.isEmpty else { return nil }
         let best = text.components(separatedBy: .newlines).map { line -> (String, Int) in
             let part = line.compactSpaces
@@ -17,7 +17,7 @@ struct Passage: Equatable {
             let overlap = Set(MaterialIndex.tokens(short)).intersection(terms).count
             return (short + (part.count > 200 ? "…" : ""), overlap)
         }.max { $0.1 < $1.1 }
-        guard let best, best.1 >= min(2, terms.count) else { return nil }
+        guard let best, best.1 >= min(2, terms.count), best.1 * 3 >= terms.count * 2 else { return nil }
         return Passage(source: source, text: best.0, relevant: true)
     }
 }
@@ -155,6 +155,19 @@ struct MaterialIndex {
             out.append(word)
         }
         return out
+    }
+
+    /// Lexical evidence for immediate UI decisions. Keep synonyms and
+    /// weak terms available to the full retrieval and generation pipeline.
+    private static let instructions = Set(tokens("""
+        ответьте назовите перечислите опишите сформулируйте укажите приведите объясните смотрите давайте
+        следующий предыдущий последний вопрос задание пункт номер теперь первый второй третий четвертый
+        пятый шестой седьмой восьмой девятый десятый основные понятие принципы примеры такое представляет
+        заключается значит подразумевается прямо скажите пожалуйста итак
+        """))
+
+    static func topicTerms(_ text: String) -> Set<String> {
+        Set(tokens(text).filter { $0.count >= 4 && $0.allSatisfy(\.isLetter) && !instructions.contains($0) })
     }
 
     static func sections(_ text: String) -> [String] {

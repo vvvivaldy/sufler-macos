@@ -2,7 +2,7 @@
 
 **English** · [Русский](README.ru.md) · [Website and demo](https://sufler-mac.vercel.app/)
 
-[Download v2.5.0 for Apple Silicon](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.5.0/Sufler-2.5.0.dmg) · [Release notes](https://github.com/vvvivaldy/sufler-macos/releases/tag/v2.5.0) · [Install](#install) · [Choose a model service](#choose-a-model-service) · [Materials and LLM Wiki](#materials-and-llm-wiki) · [Build from source](#build-from-source)
+[Download v2.5.1 for Apple Silicon](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.5.1/Sufler-2.5.1.dmg) · [Release notes](https://github.com/vvvivaldy/sufler-macos/releases/tag/v2.5.1) · [Install](#install) · [Choose a model service](#choose-a-model-service) · [Materials and LLM Wiki](#materials-and-llm-wiki) · [Build from source](#build-from-source)
 
 Sufler (Суфлёр) is a live AI teleprompter for Russian-language calls. It listens to system audio, follows questions in a window you select, and streams suggested answers into two floating panels. It runs on your Mac without joining the meeting as a participant.
 
@@ -16,7 +16,7 @@ Speech recognition, OCR, and document search run on your Mac. Use your ChatGPT s
 
 You need a Mac with Apple Silicon and macOS 14.4 or later. The speech model ships with Sufler. Choose one service for generating answers. For offline use, install and start a local model separately.
 
-1. Download the [disk image](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.5.0/Sufler-2.5.0.dmg) and its [SHA-256 checksum](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.5.0/Sufler-2.5.0.dmg.sha256). To verify the download, run `shasum -a 256 -c Sufler-2.5.0.dmg.sha256` in the folder containing both files.
+1. Download the [disk image](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.5.1/Sufler-2.5.1.dmg) and its [SHA-256 checksum](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.5.1/Sufler-2.5.1.dmg.sha256). To verify the download, run `shasum -a 256 -c Sufler-2.5.1.dmg.sha256` in the folder containing both files.
 2. Quit the old version, open the DMG, and drag **Sufler.app** to **Applications**. Launch the copy in Applications, then eject the disk image. Replacing the app preserves collections, settings, and history.
 3. In **Разрешения Суфлёра** (Permissions), allow system audio and the microphone if enabled. Wait for the checks, then click **Готово** (Done). This step generates no answers. You can finish setup without Codex.
 4. Open **Подключение** (Connection) and [choose a model service](#choose-a-model-service). An existing ChatGPT setup stays selected after the upgrade.
@@ -102,6 +102,8 @@ Use two or three distinctive words. The matcher checks the beginning of your mic
 
 ### Reading a slide
 
+A spoken topic can identify the right numbered question even when the speaker opens with “следующее задание” (next task). If there is no topic, “следующий вопрос” still advances by one. Sufler holds the last readable slide under recognized call notifications and can re-read a missing line in a heading locally.
+
 When a single question changes, Sufler tries to update just that answer. Editing a shared condition can change every answer. A slide that briefly disappears can reuse completed answers. If text is small, zoom the document and select the question block, including its conditions and options. Exclude chat, toolbars, and video tiles. Handwriting, multiple columns, motion, and protected video can cause missed questions. Check important numbers and names against the original.
 
 ![Selecting a region of a test window](Docs/region.png)
@@ -120,6 +122,8 @@ Both options recheck the current slide.
 ![Paused panel with resume and eight-second rewind controls](Docs/pause.png)
 
 ### Audio through built-in speakers
+
+Sufler checks recent transcript fragments for residual echo in either arrival order. It retains the playback wording for a close match. Short simultaneous replies can be ambiguous. Check the [timing measurements and test conditions](https://sufler-mac.vercel.app/#speed).
 
 In **Проверить звук**, wait for **Эхоподавление включено** (Echo cancellation on). Click **Произнести тестовую фразу** (Play test phrase) and stay silent. The text should appear only under **Собеседник** (Other speaker). Repeat and talk over the test voice. Your words should appear under **Микрофон** (Microphone). A moving level meter alone is normal. If you see duplicate text, lower the speaker volume and retry.
 

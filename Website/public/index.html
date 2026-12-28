@@ -44,6 +44,7 @@
   <a class="brand" href="#top"><img alt="" src="/img/app.png" width="56" height="56">Суфлёр</a>
   <nav aria-label="Основное меню" id="nav">
     <a href="#features">Возможности</a>
+    <a href="#speed">Скорость</a>
     <a href="#setup">Настройка</a>
     <a href="#updates">Обновления</a>
   </nav>
@@ -56,10 +57,10 @@
     <h1 id="headline">ИИ-суфлёр<br>для <span>звонков<svg aria-hidden="true" viewBox="0 0 380 48" fill="none"><path pathLength="1" d="M8 26C92 4 263 1 364 18M73 40C159 19 248 21 312 26"/></svg></span></h1>
     <p>Слышит вопросы собеседника, читает слайды и подсказывает ответ поверх окна звонка.</p>
     <div class="actions">
-      <a class="cta" data-download href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.5.0/Sufler-2.5.0.dmg"><svg aria-hidden="true"><use href="#apple"/></svg>Скачать для Mac</a>
+      <a class="cta" data-download href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.5.1/Sufler-2.5.1.dmg"><svg aria-hidden="true"><use href="#apple"/></svg>Скачать для Mac</a>
       <a class="watch" href="/demo.mp4" data-video><span><svg aria-hidden="true"><use href="#play"/></svg></span>Смотреть демо</a>
     </div>
-    <div class="spec"><a href="#updates" data-version>v2.5.0</a><i></i>macOS 14.4+<i></i>Apple Silicon</div>
+    <div class="spec"><a href="#updates" data-version>v2.5.1</a><i></i>macOS 14.4+<i></i>Apple Silicon</div>
     <a class="requirement" href="#connect">Подписки, API или локальная модель</a>
   </div>
   <div class="visual" role="group" aria-label="Пример подсказки поверх видеозвонка">
@@ -153,6 +154,37 @@
     </article>
   </div>
 </section>
+<section class="wrap speed" id="speed" aria-labelledby="speed-title">
+  <h2 id="speed-title">До первых слов ответа</h2>
+  <p class="method">Медиана в тестах Суфлёра 2.5.1 на Mac с чипом M1. Модель GPT-6.1 Terra в режиме Fast.</p>
+  <div class="timing">
+    <article>
+      <h3><svg aria-hidden="true"><use href="#wave"/></svg>Вопрос вслух</h3>
+      <strong>1,54 <small>с</small></strong>
+      <p>От конца фразы до начала подсказки. Суфлёр верно ответил на 9 из 9 вопросов в обоих прогонах.</p>
+    </article>
+    <article>
+      <h3><svg aria-hidden="true"><use href="#display"/></svg>Демонстрация экрана</h3>
+      <strong>2,34 <small>с</small></strong>
+      <p>От появления слайда до начала первой подсказки. Суфлёр ответил на все 27 вопросов с 9 слайдов.</p>
+    </article>
+  </div>
+  <details>
+    <summary>Как измеряли скорость</summary>
+    <p>28 декабря 2026 года, macOS 26.6.2. Подписку ChatGPT подключили до начала теста. Засекали время до первого текста модели, доступного панели. Цитаты из материалов и время отрисовки не учитывали. Скорость зависит от сети, нагрузки сервиса и сложности вопроса.</p>
+    <p><b>Голос.</b> Дважды подали в звуковой канал девять вопросов на русском языке в реальном времени. Их прочитал синтезатор Milena. Проверили каждый ответ по ключевому слову. Часть слов распозналась с ошибками, которые не изменили ответы. <a href="https://github.com/vvvivaldy/sufler-macos/blob/v2.5.1/script/benchmark-voice.sh">Вопросы и скрипт теста</a></p>
+    <p><b>Экран.</b> Из записи звонка взяли девять кадров с тремя заданиями на каждом. Отсчёт начинали с подачи читаемого кадра в распознавание. Модель получала текст и фрагменты материалов. Медиана до готовности всех трёх ответов составила 3,42 с. Проверяли, что ответ относится к своему вопросу. Фактическую точность по баллам не оценивали.</p>
+    <table aria-label="Время до первых слов по каждому примеру в секундах">
+      <thead><tr><th scope="col">№</th><th scope="col">1</th><th scope="col">2</th><th scope="col">3</th><th scope="col">4</th><th scope="col">5</th><th scope="col">6</th><th scope="col">7</th><th scope="col">8</th><th scope="col">9</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Голос 1</th><td>1,54</td><td>1,39</td><td>1,71</td><td>1,54</td><td>1,53</td><td>1,33</td><td>1,44</td><td>1,51</td><td>1,43</td></tr>
+        <tr><th scope="row">Голос 2</th><td>1,96</td><td>2,50</td><td>1,17</td><td>2,07</td><td>2,08</td><td>1,31</td><td>1,58</td><td>1,68</td><td>2,30</td></tr>
+        <tr><th scope="row">Экран</th><td>2,50</td><td>2,67</td><td>2,15</td><td>2,34</td><td>3,10</td><td>2,24</td><td>1,93</td><td>1,80</td><td>2,62</td></tr>
+      </tbody>
+    </table>
+    <p>Все значения в секундах. В отдельной проверке на 448 кадрах из двух записей Суфлёр выделил 28 разных заданий без повторов, в том числе при появлении меню звонка и уведомлений о микрофоне. На 123 секундах записанной речи обе версии распознали по 21 реплике. В двух из них различались пунктуация и написание фамилии. <a href="https://github.com/vvvivaldy/sufler-macos/blob/v2.5.1/Docs/releases/2.5.1.ru.md">Сравнение с версией 2.5.0</a></p>
+  </details>
+</section>
 <section class="guide block" id="setup">
   <div class="wrap">
     <h2>Первый запуск</h2>
@@ -165,7 +197,7 @@
     <article id="install" class="step">
       <div class="installer">
         <div class="lights"><i></i><i></i><i></i></div>
-        <strong>Суфлёр <span data-release>2.5.0</span></strong>
+        <strong>Суфлёр <span data-release>2.5.1</span></strong>
         <div>
           <figure><img alt="" width="256" height="256" loading="lazy" src="/img/app.png">Sufler.app</figure>
           <svg aria-hidden="true"><use href="#right"/></svg>
@@ -175,9 +207,9 @@
       <div class="instructions">
         <h3>Установка</h3>
         <p>Нужен Mac с чипом Apple Silicon (M1 или новее) и macOS 14.4+. Проверьте модель в меню Apple → «Об этом Mac».</p>
-        <p><a data-download href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.5.0/Sufler-2.5.0.dmg">Скачайте DMG</a>, откройте его и перетащите <b>Sufler.app</b> в «Программы». Извлеките диск. Запустите Суфлёр из «Программ».</p>
+        <p><a data-download href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.5.1/Sufler-2.5.1.dmg">Скачайте DMG</a>, откройте его и перетащите <b>Sufler.app</b> в «Программы». Извлеките диск. Запустите Суфлёр из «Программ».</p>
         <details><summary>Если macOS блокирует запуск</summary>
-          <p>Сборка подписана локально и не прошла нотарификацию Apple. Проверьте <a data-checksum href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.5.0/Sufler-2.5.0.dmg.sha256">контрольную сумму</a> и источник. Если вы доверяете приложению, следуйте <a href="https://support.apple.com/ru-ru/102445" target="_blank" rel="noopener">инструкции Apple</a> либо <a href="https://github.com/vvvivaldy/sufler-macos/blob/main/README.ru.md#сборка-из-кода" target="_blank" rel="noopener">соберите из кода</a>. Не отключайте Gatekeeper.</p>
+          <p>Сборка подписана локально и не прошла нотарификацию Apple. Проверьте <a data-checksum href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.5.1/Sufler-2.5.1.dmg.sha256">контрольную сумму</a> и источник. Если вы доверяете приложению, следуйте <a href="https://support.apple.com/ru-ru/102445" target="_blank" rel="noopener">инструкции Apple</a> либо <a href="https://github.com/vvvivaldy/sufler-macos/blob/main/README.ru.md#сборка-из-кода" target="_blank" rel="noopener">соберите из кода</a>. Не отключайте Gatekeeper.</p>
         </details>
         <a class="next" href="#connect">Дальше <svg aria-hidden="true"><use href="#right"/></svg></a>
       </div>
@@ -226,6 +258,11 @@
 <section class="wrap block" id="updates">
   <div class="section-title"><h2>Обновления</h2><a href="https://github.com/vvvivaldy/sufler-macos/releases" target="_blank" rel="noopener">Все релизы <svg aria-hidden="true"><use href="#out"/></svg></a></div>
   <div class="releases">
+    <article>
+      <div><a href="https://github.com/vvvivaldy/sufler-macos/releases/tag/v2.5.1">2.5.1</a><time datetime="2026-12-28">28 дек 2026</time></div>
+      <div><h3>Точнее при смене слайда</h3><p>Меню звонка и уведомления о микрофоне больше не дублируют задания в наших тестах. Суфлёр учитывает тему при выборе пункта, проверяет пропущенные строки и убирает эхо из расшифровки.</p></div>
+      <a aria-label="Скачать версию 2.5.1 для Mac" href="https://github.com/vvvivaldy/sufler-macos/releases/download/v2.5.1/Sufler-2.5.1.dmg"><svg aria-hidden="true"><use href="#download"/></svg></a>
+    </article>
     <article>
       <div><a href="https://github.com/vvvivaldy/sufler-macos/releases/tag/v2.5.0">2.5.0</a><time datetime="2026-12-27">27 дек 2026</time></div>
       <div><h3>Вход через браузер</h3><p>Выберите подписку и подтвердите вход. Суфлёр сам загрузит нужный клиент. Если передумаете, прежнее подключение сохранится.</p></div>

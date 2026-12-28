@@ -68,6 +68,19 @@ struct ScreenPage {
     private static let tools = try! NSRegularExpression(
         pattern: #"(?i)(?:[аa]{2}[бb]{2}[вb]?|aabbcc|(?:обычн\w*|без инте\w*|заголов\w*|вставка|разметка|рецензирование|главная|макет|конструктор|показать|участники|чат|поднять руку|отключить звук)\b.{0,28}\b(?:без инте\w*|заголов\w*|разметка|макет|рецензирование|вставка|главная|участники|чат|поднять руку|отключить звук)\b)"#)
 
+    // A floating menu can hide part of a word. Removing just the menu's
+    // own text would turn the damaged slide into a new set of questions.
+    private static let status = try! NSRegularExpression(
+        pattern: #"(?im)(?:^\s*(?:микрофон|камера|звук|видео)\s+(?:в(?:ы)?кл\.?|включен[ао]?|выключен[ао]?)\s*$|\b(?:микрофон|камера)\s+в(?:ы)?кл\.|^\s*(?:microphone|camera)\s+(?:on|off|muted)\s*$|нажмите\s+пробел[,\s]+чтобы\s+включить|^\W*п?одож(?:д(?:и(?:те)?)?)?[\s.,…]*$|\bодождите[.…]+$)"#)
+    private static let menu = try! NSRegularExpression(
+        pattern: #"(?im)^\W*(?:[a-z]{1,2}\s+)?(?:проверка сети и устройств|сообщить о проблеме|скопировать ссылку|включить аудиорежим|настройки|инструкции)\s*$"#)
+
+    var obscured: Bool {
+        if Self.matches(Self.status, text) { return true }
+        let range = NSRange(text.startIndex..., in: text)
+        return Self.menu.numberOfMatches(in: text, range: range) >= 2
+    }
+
     static func content(_ text: String) -> String {
         text.components(separatedBy: .newlines).map { raw in
             let line = raw.clean
@@ -91,6 +104,12 @@ struct ScreenPage {
 
     private static let enumeration = try! NSRegularExpression(
         pattern: #"(?i)^\s*(?:(?:вопрос|задание|пункт)\s*№?\s*)?(\d{1,2})\s*[.):]\s*(?!\d)(.+)$"#)
+    var completeList: Bool {
+        guard let last = text.clean.last, "?!.»".contains(last) else { return false }
+        let rows = lines.filter { Self.matches(Self.enumeration, $0) }
+        return rows.count >= 2 && rows.allSatisfy { $0.count >= 12 }
+    }
+
     private static let command = try! NSRegularExpression(
         pattern: #"(?i)^(?:(?:так|ну|и|а|итак|окей|ок|хорошо|ладно|теперь|ответьте|ответь|перейдем|на|к|давай|давайте|тогда|пожалуйста|возьмем|по|вопрос|номер|пункт)\s+)*(?:\d{1,2}|один|два|три|четыре|пять|шесть|семь|восемь|девять|десять|перв\w*|втор\w*|трет\w*|четверт\w*|пят\w*|шест\w*|седьм\w*|восьм\w*|девят\w*|десят\w*|следующ\w*|предыдущ\w*|последн\w*|по порядку)(?:\s+(?:вопрос|пункт|задание|пожалуйста|на экране|со слайда))*$"#)
     static func isListCommand(_ phrase: String) -> Bool {
@@ -105,6 +124,8 @@ struct ScreenPage {
         pattern: #"^(?:[А-Яа-яЁёA-Za-z][.)]\s+|[•▪◦]\s*|[-–—]\s+)"#)
     private static let label = try! NSRegularExpression(
         pattern: #"(?i)^(?:вопрос|задача|задание|упражнение|тест)(?:\s*№?\s*\d+)?[.:]?$"#)
+
+    static func isLabel(_ line: String) -> Bool { matches(label, line) }
 
     private static func matches(_ pattern: NSRegularExpression, _ line: String) -> Bool {
         pattern.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil
@@ -195,7 +216,9 @@ struct ScreenPage {
             return nil
         }
         if let named, target == named, let index = rows.firstIndex(of: named) {
-            return rows.dropFirst(index + 1).first.map { String($0.prefix(1100)) }
+            guard let title = rows.dropFirst(index + 1).first, !Self.matches(Self.option, title),
+                  !title.hasPrefix("+ ") else { return nil }
+            return String(title.prefix(1100))
         }
         return String(target.prefix(1100))
     }
@@ -212,8 +235,10 @@ struct ScreenPage {
         } else {
             candidates = items.filter { Self.actionable($0.text) }
         }
+        let named = items.isEmpty && rows.contains(where: Self.isLabel)
         let other = rows.filter { row in
-            !Self.matches(Self.label, row) && !items.contains { row.hasSuffix($0.text) }
+            if named && row.allSatisfy({ "-–—* _".contains($0) }) { return false }
+            return !Self.matches(Self.label, row) && !items.contains { row.hasSuffix($0.text) }
                 && !candidates.contains { $0.text == row }
         }
         // Remember shared conditions and answer choices, not other

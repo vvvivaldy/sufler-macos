@@ -39,6 +39,13 @@ struct ScreenMemory {
     }
 
     mutating func update(_ page: ScreenPage) -> CallInput? {
+        guard !page.obscured else { return nil }
+        // A toolbar can cover just the "Question N" label. Keep a
+        // standalone heading while its entire text remains on screen.
+        if visible.count == 1, visible[0].number == nil,
+           current?.lines.contains(where: ScreenPage.isLabel) == true,
+           !page.lines.contains(where: ScreenPage.isLabel), page.tasks.isEmpty,
+           page.key.hasSuffix(ScreenPage.key(visible[0].text)) { return nil }
         let changed = current?.key != page.key
         if changed {
             if let current, !current.text.isEmpty || current.image != nil {
@@ -86,12 +93,35 @@ struct ScreenMemory {
         let words = QuestionGate.words(phrase)
         let names = ["перв", "втор", "трет", "четверт", "пят", "шест", "седьм", "восьм", "девят", "десят"]
         let counts = ["один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять", "десять"]
-        guard ScreenPage.isListCommand(phrase) || words.contains(where: {
-            $0.hasPrefix("вопрос") || $0.hasPrefix("пункт") || $0.hasPrefix("задан") ||
-            $0.hasPrefix("ответьте") || $0.hasPrefix("номер")
-        }) else { return nil }
+        let command = ScreenPage.isListCommand(phrase)
+        let marker: (String) -> Bool = { word in
+            ["вопрос", "пункт", "задан", "номер"].contains(where: word.hasPrefix)
+        }
+        let relative = words.contains { $0.hasPrefix("следующ") || $0.hasPrefix("предыдущ") }
+        guard command || relative || words.contains(where: marker) || words.contains("ответьте")
+            || words.contains("смотрите") else { return nil }
+
+        // A speaker can announce the next *slide* and immediately read
+        // one of its questions. Prefer its distinctive words to a relative
+        // jump, but don't resolve an ambiguous match or a bare number.
+        if !command {
+            let topic = MaterialIndex.topicTerms(phrase)
+            let scores = items.map { MaterialIndex.topicTerms($0.text).intersection(topic) }
+            let best = scores.map(\.count).max() ?? 0
+            if best > 0, let i = scores.firstIndex(where: { $0.count == best }),
+               scores.filter({ $0.count == best }).count == 1,
+               best >= 2 || scores[i].contains(where: { $0.count >= 6 }) {
+                lastNumber = items[i].number
+                return items[i]
+            }
+            if relative && !topic.isEmpty { return nil }
+        }
         var number: Int?
-        for word in words {
+        for (index, word) in words.enumerated() {
+            if !command && !relative {
+                guard (index > 0 && marker(words[index - 1])) ||
+                        (index + 1 < words.count && marker(words[index + 1])) else { continue }
+            }
             if word.hasPrefix("последн") { number = items.last?.number; break }
             if word.hasPrefix("следующ") || word.hasPrefix("предыдущ") {
                 if let index = items.firstIndex(where: { $0.number == lastNumber }) {
@@ -124,7 +154,7 @@ struct ScreenMemory {
             page.text.count < 8 || comparing || phrase.contains("здесь") || phrase.contains("вот это")))
         var evidence = ScreenEvidence(text: String(page.text.prefix(2200)), selection: item?.text,
                                       previous: comparing ? previous.map { String($0.text.prefix(1400)) } : nil,
-                                      isReferenced: reference || visual)
+                                      isReferenced: reference || visual || item != nil)
         if visual {
             if comparing, let image = previous?.image, page.image != nil { evidence.images.append(image) }
             if let image = page.image { evidence.images.append(image) }

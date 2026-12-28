@@ -113,7 +113,8 @@ enum SlideReader {
                 rows.append((line, box))
             }
         }
-        let pageRows = excludingBadges(rows, size: CGSize(width: frame.width, height: frame.height))
+        let slide = restoreHeading(withoutGhosts(rows, frame: frame), frame: frame)
+        let pageRows = excludingBadges(slide, size: CGSize(width: frame.width, height: frame.height))
         let content = document(pageRows, height: CGFloat(frame.height))
         let text = String(ScreenPage.content(content.joined(separator: "\n")).prefix(4800))
         var page = ScreenPage(text: text, image: jpeg(frame))
@@ -142,6 +143,82 @@ enum SlideReader {
             }
         }
         return page
+    }
+
+    /// During a crossfade Vision may find a faint, clipped word from
+    /// the outgoing slide between the rows of the new one. Check only
+    /// small, inset fragments between two aligned, high-contrast rows.
+    private static func withoutGhosts(_ rows: [(String, CGRect)], frame: CGImage) -> [(String, CGRect)] {
+        guard rows.count >= 3 else { return rows }
+        func contrast(_ box: CGRect) -> Int {
+            let rect = CGRect(x: box.minX, y: CGFloat(frame.height) - box.maxY,
+                              width: box.width, height: box.height)
+            guard let band = frame.cropping(to: rect),
+                  let ctx = CGContext(data: nil, width: 80, height: 20, bitsPerComponent: 8, bytesPerRow: 80,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0),
+                  let pixels = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return 255 }
+            ctx.draw(band, in: CGRect(x: 0, y: 0, width: 80, height: 20))
+            let values = UnsafeBufferPointer(start: pixels, count: 1600)
+            return Int(values.max() ?? 255) - Int(values.min() ?? 0)
+        }
+        return rows.indices.compactMap { i in
+            let (line, box) = rows[i]
+            guard i > 0, i < rows.count - 1, (5...24).contains(line.count), line.allSatisfy(\.isLowercase)
+            else { return rows[i] }
+            let a = rows[i - 1].1, b = rows[i + 1].1
+            let h = min(a.height, b.height)
+            if box.height < h * 0.75, a.midY > box.midY, box.midY > b.midY,
+               abs(a.minX - b.minX) < h, box.minX > a.minX + 3 * h,
+               contrast(box) < 25, contrast(a) > 95, contrast(b) > 95 { return nil }
+            return rows[i]
+        }
+    }
+
+    /// Vision occasionally omits a whole line of a large, widely spaced
+    /// title. Only re-read an empty band between two aligned lines below
+    /// an explicit exercise label. Never infer missing text from history.
+    static func restoreHeading(_ rows: [(String, CGRect)], frame: CGImage) -> [(String, CGRect)] {
+        guard let label = rows.firstIndex(where: { ScreenPage.isLabel($0.0) }),
+              rows.count >= label + 3 else { return rows }
+        let heading = rows[label + 1]
+        let labelBox = rows[label].1
+        let h = heading.1.height
+        guard h >= 14, heading.0.count <= 64, !ScreenPage.startsTask(heading.0),
+              abs(heading.1.minX - labelBox.minX) < 1.6 * h,
+              !heading.0.contains("?") else { return rows }
+        var result = rows
+        // Text drawn over the label itself is not a shared condition.
+        if labelBox.maxY >= CGFloat(frame.height) * 0.82 {
+            result.removeAll { line, box in
+                box.midY > labelBox.midY && box.minY < labelBox.maxY && box.height < h * 0.85
+            }
+        }
+        for i in (label + 2)..<min(label + 5, rows.count) {
+            let (top, a) = rows[i - 1], (bottom, b) = rows[i]
+            guard abs(a.minX - b.minX) < h, abs(a.height - b.height) < h * 0.5,
+                  !top.contains("?"), !ScreenPage.startsTask(bottom) else { break }
+            let gap = a.minY - b.maxY
+            guard gap > 1.15 * h, gap < 4.5 * h else { continue }
+            let area = CGRect(x: min(a.minX, b.minX) - h * 0.6, y: CGFloat(frame.height) - a.minY + 2,
+                              width: max(a.width, b.width) + h * 1.5, height: gap - 4)
+                .integral.intersection(CGRect(x: 0, y: 0, width: frame.width, height: frame.height))
+            guard let band = frame.cropping(to: area) else { break }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLanguages = recognitionLanguages
+            request.recognitionLevel = .accurate
+            request.minimumTextHeight = 0.12
+            try? VNImageRequestHandler(cgImage: readable(band), options: [:]).perform([request])
+            guard let match = request.results?.first, let candidate = match.topCandidates(1).first,
+                  candidate.confidence >= 0.45, candidate.string.contains(where: \.isLetter),
+                  let target = result.firstIndex(where: { $0.1 == b }) else { break }
+            let rect = VNImageRectForNormalizedRect(match.boundingBox, band.width, band.height)
+                .offsetBy(dx: area.minX, dy: CGFloat(frame.height) - area.maxY)
+            if abs(a.minX - rect.minX) < h && rect.height > h * 0.5 {
+                result.insert((candidate.string.compactSpaces, rect), at: target)
+            }
+            break
+        }
+        return result
     }
 
     // A clipped meeting clock and the room identifier often become one
@@ -352,10 +429,15 @@ final class SlideScanner {
             self.busy = true
             self.newest = nil
             self.lastStart = ProcessInfo.processInfo.systemUptime
-            let settled = self.lastChange + 0.21
+            let changed = self.lastChange
             self.worker.async { [weak self] in
                 let result = autoreleasepool { Result { try SlideReader.read(image) } }
-                let remaining = max(0, settled - ProcessInfo.processInfo.systemUptime)
+                // A complete numbered list already contains strong end
+                // markers. One 10 Hz capture interval is enough to observe
+                // another frame. Preserve the full typing guard otherwise.
+                var settle = 0.21
+                if case .success(let page) = result, page.completeList { settle = 0.125 }
+                let remaining = max(0, changed + settle - ProcessInfo.processInfo.systemUptime)
                 self?.queue.asyncAfter(deadline: .now() + remaining) { [weak self] in
                     guard let self else { return }
                     self.busy = false
@@ -370,6 +452,10 @@ final class SlideScanner {
 
     private func consider(_ result: Result<ScreenPage, Error>, token: UUID) {
         guard case .success(let page) = result else { deliver?(result); return }
+        guard !page.obscured else {
+            candidate = nil
+            return
+        }
         let tasks = page.tasks
         let key = tasks.isEmpty ? page.key : tasks.map(\.key).joined(separator: "\n")
         let same = candidate == key

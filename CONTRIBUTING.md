@@ -70,6 +70,7 @@ With the same two variables, set `SUFLER_STREAM_TEST=1` and `SUFLER_SAMPLE_DIR="
 
 The following flags use your ChatGPT quota. Use synthetic data only.
 
+- `./script/benchmark-voice.sh` sends nine synthetic Russian questions in a temporary session using the Milena voice, the current ChatGPT subscription, and Fast. It checks each answer and measures time from the last sample above 0.01 amplitude to the first non-excerpt answer text. This excludes panel rendering and pacing. Run on an idle Mac after `./script/prepare.sh`.
 - `SUFLER_LIVE_TEST=1` enables subscription checks. `SUFLER_LIVE_SWITCH=1 swift test --filter ProviderLiveTests.testSwitchBackToSubscription` requests one answer after switching back to ChatGPT.
 - `SUFLER_LIVE_FOLLOWUP=1 swift test --filter FollowUpTests.testLiveFollowUp` checks two follow-ups, a neutral statement, and a topic change in up to four requests. Set `SUFLER_TEST_MODEL` to choose a model.
 - `SUFLER_LIVE_STREAM=1` enables live slide answers. Combine it with `SUFLER_STREAM_TEST=1` for the stream tests. Provide `SUFLER_SPEECH_FIXTURE` to include a recorded synthetic question.

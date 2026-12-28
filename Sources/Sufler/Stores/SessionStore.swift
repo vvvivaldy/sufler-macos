@@ -553,7 +553,7 @@ final class SessionStore: ObservableObject {
         guard phase == .listening, !paused else { return }
         let previousKey = slides.current?.key
         let input = slides.update(page)
-        if previousKey != page.key {
+        if previousKey != slides.current?.key {
             screenExpiry?.cancel()
             if slides.previous != nil {
                 screenExpiry = Task { [weak self] in
@@ -704,11 +704,7 @@ final class SessionStore: ObservableObject {
                 testLines[line.speaker] = String((previous + " " + line.text).clean.suffix(210))
                 return
             }
-            guard meeting != nil else { return }
-            if line.speaker == .me, QuestionGate.echo(line.text, previous: meeting?.transcript ?? [], at: line.at) {
-                return
-            }
-            meeting?.transcript.append(line)
+            guard meeting?.record(line) == true else { return }
             persist()
             guard phase == .listening else { return }
             if line.speaker == .me {
