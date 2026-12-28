@@ -21,6 +21,7 @@ struct ContentView: View {
         .tint(Color.pine)
         .frame(minWidth: 875, minHeight: 605)
         .ignoresSafeArea(.container, edges: .top)
+        .disabled(store.checkingForUpdates)
         .modifier(ScreenSheet(display: store.display, sendImages: store.prefs.sendImages))
         .sheet(isPresented: $store.showingPermissions) {
             PermissionsView(store: store).interactiveDismissDisabled()
@@ -74,6 +75,8 @@ private struct Sidebar: View {
                     Label("Остановить", systemImage: "stop.fill").frame(maxWidth: .infinity)
                 }.buttonStyle(ActionStyle(featured: true, destructive: true)).disabled(
                     store.phase == .preparing || store.phase == .finishing)
+            } else {
+                UpdateButton(store: store)
             }
             Divider().padding(.vertical, 12)
             Button {
@@ -94,5 +97,42 @@ private struct Sidebar: View {
             }.buttonStyle(.plain).padding(.horizontal, 7)
         }.padding(.horizontal, 15).padding(.top, 47).padding(.bottom, 25).frame(width: 210)
             .frame(maxHeight: .infinity).background(.thinMaterial)
+    }
+}
+
+struct UpdateButton: View {
+    @ObservedObject var store: SessionStore
+    @ObservedObject private var shelf: MaterialShelf
+    let inMenu: Bool
+
+    init(store: SessionStore, inMenu: Bool = false) {
+        self.store = store
+        self.shelf = store.shelf
+        self.inMenu = inMenu
+    }
+
+    var body: some View {
+        let title = store.checkingForUpdates ? "Обновление…" : "Проверить обновления"
+        Group {
+            if inMenu {
+                Button(title, action: store.checkForUpdates)
+            } else {
+                Button(action: store.checkForUpdates) {
+                    HStack(spacing: 7) {
+                        Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(Color.sea)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.9)
+                            Text("Версия \(SuflerVersion.current)").font(.system(size: 11)).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 5).frame(height: 38)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(store.canCheckForUpdates ? "Проверить последнюю версию на GitHub" : "Сначала завершите текущую операцию")
+            }
+        }
+        .disabled(!store.canCheckForUpdates)
     }
 }

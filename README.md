@@ -2,7 +2,7 @@
 
 **English** · [Русский](README.ru.md) · [Website and demo](https://sufler-mac.vercel.app/)
 
-[Download v2.5.1 for Apple Silicon](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.5.1/Sufler-2.5.1.dmg) · [Release notes](https://github.com/vvvivaldy/sufler-macos/releases/tag/v2.5.1) · [Install](#install) · [Choose a model service](#choose-a-model-service) · [Materials and LLM Wiki](#materials-and-llm-wiki) · [Build from source](#build-from-source)
+[Download v2.6.0 for Apple Silicon](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.6.0/Sufler-2.6.0.dmg) · [Release notes](https://github.com/vvvivaldy/sufler-macos/releases/tag/v2.6.0) · [Install](#install) · [Choose a model service](#choose-a-model-service) · [Materials and LLM Wiki](#materials-and-llm-wiki) · [Build from source](#build-from-source)
 
 Sufler (Суфлёр) is a live AI teleprompter for Russian-language calls. It listens to system audio, follows questions in a window you select, and streams suggested answers into two floating panels. It runs on your Mac without joining the meeting as a participant.
 
@@ -16,7 +16,7 @@ Speech recognition, OCR, and document search run on your Mac. Use your ChatGPT s
 
 You need a Mac with Apple Silicon and macOS 14.4 or later. The speech model ships with Sufler. Choose one service for generating answers. For offline use, install and start a local model separately.
 
-1. Download the [disk image](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.5.1/Sufler-2.5.1.dmg) and its [SHA-256 checksum](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.5.1/Sufler-2.5.1.dmg.sha256). To verify the download, run `shasum -a 256 -c Sufler-2.5.1.dmg.sha256` in the folder containing both files.
+1. Download the [disk image](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.6.0/Sufler-2.6.0.dmg) and its [SHA-256 checksum](https://github.com/vvvivaldy/sufler-macos/releases/download/v2.6.0/Sufler-2.6.0.dmg.sha256). To verify the download, run `shasum -a 256 -c Sufler-2.6.0.dmg.sha256` in the folder containing both files.
 2. Quit the old version, open the DMG, and drag **Sufler.app** to **Applications**. Launch the copy in Applications, then eject the disk image. Replacing the app preserves collections, settings, and history.
 3. In **Разрешения Суфлёра** (Permissions), allow system audio and the microphone if enabled. Wait for the checks, then click **Готово** (Done). This step generates no answers. You can finish setup without Codex.
 4. Open **Подключение** (Connection) and [choose a model service](#choose-a-model-service). An existing ChatGPT setup stays selected after the upgrade.
@@ -24,6 +24,12 @@ You need a Mac with Apple Silicon and macOS 14.4 or later. The speech model ship
 > The distributed app is ad hoc signed and has no Apple notarization. If macOS blocks it, [build from source](#build-from-source) on your Mac. Leave Gatekeeper enabled.
 
 The permission check runs once per build. Repeat it under **Подключение → Разрешения**. If audio is unavailable, check **System Settings → Privacy & Security → Microphone** and **Screen & System Audio Recording**. Restart the app if macOS asks. Full Disk Access is unnecessary. Imported text is stored locally, so you can revoke access to removable volumes in [Files & Folders](https://support.apple.com/guide/mac-help/control-access-to-files-and-folders-on-mac-mchld5a35146/mac).
+
+### Update Sufler
+
+From version 2.6.0, end the session and click **Проверить обновления** (Check for updates) at the bottom of the sidebar or in the **Суфлёр** application menu. Click **Установить обновление**, then **Установить и перезапустить**. The updater contacts GitHub only when you request a check, verifies the signed feed and disk image, and offers the latest compatible stable release. You can close the dialog without installing.
+
+To upgrade from 2.5.1 or earlier, replace the app in Applications once using the DMG above. Keep your existing settings and account. macOS may ask you to confirm permissions after a build changes.
 
 ## Choose a model service
 
@@ -250,4 +256,4 @@ Preparing 48 pages with GPT-6.1 Terra took about 2 minutes 15 seconds and six re
 
 ## License
 
-Sufler is available under [GPL-3.0-or-later](LICENSE). [TinyASR](https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b), its C header, and the en-ru-uk model use GPL-3.0-or-later. [Silero VAD](https://github.com/snakers4/silero-vad) uses the [MIT license](Licenses/Silero.txt). [WebRTC AEC3](https://github.com/Enaium/webrtc-aec3/tree/4252234fc2101396d30820ada8c9fc28050cc697) uses [BSD 3-Clause](Licenses/WebRTC.txt) and includes [Ooura FFT](Licenses/Ooura.txt). Provider clients are downloaded separately and are subject to their own terms. Sufler is an independent project and is unaffiliated with the listed providers.
+Sufler is available under [GPL-3.0-or-later](LICENSE). [TinyASR](https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b), its C header, and the en-ru-uk model use GPL-3.0-or-later. [Silero VAD](https://github.com/snakers4/silero-vad) uses the [MIT license](Licenses/Silero.txt). [WebRTC AEC3](https://github.com/Enaium/webrtc-aec3/tree/4252234fc2101396d30820ada8c9fc28050cc697) uses [BSD 3-Clause](Licenses/WebRTC.txt) and includes [Ooura FFT](Licenses/Ooura.txt). The updater uses [Sparkle](https://sparkle-project.org/) with its [bundled licenses](Licenses/Sparkle.txt). Provider clients are downloaded separately and are subject to their own terms. Sufler is an independent project and is unaffiliated with the listed providers.

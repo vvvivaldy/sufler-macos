@@ -47,6 +47,8 @@ final class SessionStore: ObservableObject {
     @Published var connectionError: String?
     @Published var warning: String?
     @Published var notice: String?
+    private lazy var appUpdates = AppUpdates()
+    @Published private(set) var checkingForUpdates = false
     @Published var importing = false
     @Published private(set) var importReport: String?
     let shelf: MaterialShelf
@@ -194,7 +196,9 @@ final class SessionStore: ObservableObject {
     var selected: CollectionBox? { boxes.first { $0.id == prefs.setID } }
     var selectedModel: ModelChoice? { models.first { $0.id == prefs.answerModel } }
     var active: Bool { phase != .idle }
-    var locked: Bool { active || rehearsing || importing || preparingIndex || showingPermissions || choosingScreen }
+    var locked: Bool {
+        active || rehearsing || importing || preparingIndex || showingPermissions || choosingScreen || checkingForUpdates
+    }
     var connected: Bool { selectedModel != nil && connectionError == nil }
     var watching: Bool { active || rehearsing || previewing }
 
@@ -220,6 +224,23 @@ final class SessionStore: ObservableObject {
         screenClient.use(destination)
         client.use(destination)
         models = []
+    }
+
+    var canCheckForUpdates: Bool { canChangeProvider && !previewing }
+
+    func checkForUpdates() {
+        runUpdateCheck(appUpdates.check)
+    }
+
+    func runUpdateCheck(_ start: (@escaping () -> Void) throws -> Void) {
+        guard canCheckForUpdates else { return }
+        checkingForUpdates = true
+        do {
+            try start { [weak self] in self?.checkingForUpdates = false }
+        } catch {
+            checkingForUpdates = false
+            notice = error.localizedDescription
+        }
     }
 
     var canChangeProvider: Bool { !locked && !busyConnecting && !shelf.compiling }

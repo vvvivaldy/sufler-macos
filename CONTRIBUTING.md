@@ -75,3 +75,16 @@ The following flags use your ChatGPT quota. Use synthetic data only.
 - `SUFLER_LIVE_FOLLOWUP=1 swift test --filter FollowUpTests.testLiveFollowUp` checks two follow-ups, a neutral statement, and a topic change in up to four requests. Set `SUFLER_TEST_MODEL` to choose a model.
 - `SUFLER_LIVE_STREAM=1` enables live slide answers. Combine it with `SUFLER_STREAM_TEST=1` for the stream tests. Provide `SUFLER_SPEECH_FIXTURE` to include a recorded synthetic question.
 - `SUFLER_LIVE_CHART=1` checks a chart and `SUFLER_LIVE_CUES=1` checks reading, rewind, and topic changes. Combine the latter with `SUFLER_TRIGGER_DIR` to check a real answer after a custom voice trigger.
+
+## Publishing a stable update
+
+Increment both version strings in `Resources/Info.plist` (the numeric build must strictly increase) and the fallback in `Types.swift`. Run the app tests, build the release, then place the verified `Sufler-X.Y.Z.dmg` and its SHA-256 file in a clean release directory. Use the [Sparkle 2.11.1 release tools](https://github.com/sparkle-project/Sparkle/releases/download/2.11.1/Sparkle-2.11.1.tar.xz). Verify the tarball's SHA-256 against `d1ab0b72bb04127d1bc3c530a65521a69399149c772d18937e4b5a18a73ade98` before extracting it.
+
+```bash
+export SPARKLE_TOOLS="/absolute/path/to/Sparkle-2.11.1/bin"
+./script/sign-update.sh /absolute/path/to/release-directory
+```
+
+The script mounts the DMG read-only, checks the app signature and bundled metadata, and signs the image and feed using the existing Sufler update key in the release Mac’s Keychain. Keep a secure backup of that key outside the repo. Do not generate a replacement for an existing channel. A fork needs its own key, bundle ID and release URLs before distribution.
+
+Publish `appcast.xml`, the unmodified DMG and its SHA-256 file **together** in the latest stable GitHub release. Check that `https://github.com/vvvivaldy/sufler-macos/releases/latest/download/appcast.xml` matches the signed file byte for byte. Run a manual check and confirm that the current version reports no updates. Never edit a signed asset in place.

@@ -1,7 +1,12 @@
 import Foundation
 
 enum SuflerVersion {
-    static let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.5.1"
+    static let current: String = {
+        guard Bundle.main.bundleURL.pathExtension == "app",
+              let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        else { return "2.6.0" }
+        return version
+    }()
 }
 
 struct Issue: LocalizedError, Equatable {

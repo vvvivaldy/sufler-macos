@@ -23,6 +23,9 @@ struct SuflerApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
         .commands {
+            CommandGroup(after: .appInfo) {
+                UpdateButton(store: store, inMenu: true)
+            }
             CommandGroup(replacing: .newItem) {}
             CommandMenu("Сеанс") {
                 SessionActions(store: store)

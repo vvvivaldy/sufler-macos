@@ -87,7 +87,7 @@ final class AnswerClient: ScreenAnswerClient {
             guard model == access.profile.model else { throw Issue("Проверьте выбранную модель.") }
             guard active == nil else { throw Issue("Предыдущий ответ ещё не завершён.") }
             let system =
-                conversation && access.profile.provider.local
+                conversation && access.profile.usesLocalPrompt
                 ? prompt.localConversationInstructions : instructions + prompt.sourceReminder
             let pair: (stream: ProviderHTTP.Stream, continuation: ProviderHTTP.Stream.Continuation)
             if let plan {

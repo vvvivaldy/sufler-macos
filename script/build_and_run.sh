@@ -9,14 +9,18 @@ if [[ "$mode" != --build-only ]]; then
 fi
 ./script/prepare.sh
 swift build -c "$config" --product Sufler
-bin="$(swift build -c "$config" --show-bin-path)/Sufler"
-mkdir -p "$app/Contents/"{MacOS,Resources}
-cp "$bin" "$app/Contents/MacOS/Sufler"
+binDir="$(swift build -c "$config" --show-bin-path)"
+mkdir -p "$app/Contents/"{MacOS,Resources,Frameworks}
+cp "$binDir/Sufler" "$app/Contents/MacOS/Sufler"
+# Replace the entire framework, preserving Sparkle's signed helpers and symlinks.
+framework="$app/Contents/Frameworks/Sparkle.framework"
+if [[ -d "$framework" ]]; then rm -rf "$framework"; fi
+ditto "$binDir/Sparkle.framework" "$framework"
 cp Resources/Info.plist "$app/Contents/"
 cp .vendor/{ru.tzf,vad.onnx} LICENSE Licenses/* "$app/Contents/Resources/"
 if [[ -f Resources/Sufler.icns ]]; then cp Resources/Sufler.icns "$app/Contents/Resources/"; fi
 codesign --force --sign "${SIGN_IDENTITY:--}" --identifier io.github.vvvivaldy.Sufler "$app"
-codesign --verify --strict "$app"
+codesign --verify --deep --strict "$app"
 case "$mode" in
     --build-only) echo "$app" ;;
     run) /usr/bin/open -n "$app" ;;

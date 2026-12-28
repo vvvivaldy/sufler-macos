@@ -3,6 +3,16 @@ import XCTest
 @testable import Sufler
 
 final class ProviderTests: XCTestCase {
+    func testCustomLoopbackUsesCompactConversationPrompt() {
+        for address in ["http://127.0.0.1:49189/v1", "http://LOCALHOST:8080", "http://[::1]:8080/v1"] {
+            XCTAssertTrue(ProviderProfile(.compatible, address: address).usesLocalPrompt, address)
+        }
+        XCTAssertTrue(ProviderProfile(.lmStudio).usesLocalPrompt)
+        XCTAssertTrue(ProviderProfile(.ollama).usesLocalPrompt)
+        XCTAssertFalse(ProviderProfile(.ollamaCloud).usesLocalPrompt)
+        XCTAssertFalse(ProviderProfile(.compatible, address: "https://localhost.example.com/v1").usesLocalPrompt)
+    }
+
     private let fixtureKey = "SYNTHETIC-only"
     private let jpeg = Data([0xff, 0xd8, 0x11, 0x22, 0xff, 0xd9])
     typealias Object = [String: Any]

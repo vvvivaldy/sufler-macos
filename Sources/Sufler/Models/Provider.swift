@@ -107,6 +107,15 @@ struct ProviderProfile: Codable, Equatable {
         self.keyed = keyed || provider.keyRequired
     }
 
+    private static let loopback = ["127.0.0.1", "localhost", "[::1]", "::1"]
+
+    // Custom loopback clients can use any port. Keep the compact prompt
+    // independent of the selected preset and of credential handling.
+    var usesLocalPrompt: Bool {
+        guard provider == .compatible, let host = try? endpoint().host else { return provider.local }
+        return Self.loopback.contains(host.lowercased())
+    }
+
     func endpoint() throws -> URL {
         let raw = provider == .compatible ? address.clean : provider.base
         let badAddress = Issue(
@@ -116,7 +125,7 @@ struct ProviderProfile: Codable, Equatable {
             var url = URLComponents(string: raw, encodingInvalidCharacters: false),
             let host = url.host?.lowercased(), !host.isEmpty,
             let scheme = url.scheme?.lowercased(),
-            scheme == "https" || (scheme == "http" && ["127.0.0.1", "localhost", "[::1]", "::1"].contains(host)),
+            scheme == "https" || (scheme == "http" && Self.loopback.contains(host)),
             url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
             !(url.percentEncodedHost ?? "").contains("%"), !url.percentEncodedPath.contains("%"),
             (1...65535).contains(url.port ?? 443),
